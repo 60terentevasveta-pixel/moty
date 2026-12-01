@@ -1,3 +1,4 @@
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -31,7 +32,7 @@ replace(
 )
 replace(
     "                var animationFile: TelegramMediaFile?\n",
-    "                var animationFile: TelegramMediaFile?\n                var glassgramHolidayModel: String? = nil\n"
+    "                var animationFile: TelegramMediaFile?\n                var glassgramHolidayModel: String? = nil\n                var glassgramLocalGift = false\n"
 )
 replace(
     """                                let isChannelGift = item.message.id.peerId.namespace == Namespaces.Peer.CloudChannel || channelPeerId != nil
@@ -40,8 +41,10 @@ replace(
     """                                let isChannelGift = item.message.id.peerId.namespace == Namespaces.Peer.CloudChannel || channelPeerId != nil
                                 let accountId = item.context.account.peerId
                                 let isReceivedFromAnotherUser = !isSelfGift || (toPeerId == accountId && senderPeerId != nil && senderPeerId != accountId)
-                                if incoming && !isChannelGift && !item.presentationData.isPreview && !isRefunded && isReceivedFromAnotherUser {
-                                    glassgramHolidayModel = ChatMessageGiftBubbleContentNode.glassgramHolidayModels[gift.id]
+                                let holidayModel = ChatMessageGiftBubbleContentNode.glassgramHolidayModels[gift.id]
+                                glassgramLocalGift = item.message.id.namespace == Namespaces.Message.Local && holidayModel != nil
+                                if glassgramLocalGift || (incoming && !isChannelGift && !item.presentationData.isPreview && !isRefunded && isReceivedFromAnotherUser) {
+                                    glassgramHolidayModel = holidayModel
                                 }
                                 if isSelfGift {
 """
@@ -66,9 +69,78 @@ replace(
                                 } else if let file = displayedAnimationFile {
 """
 )
+replace(
+    "    private let animationNode: AnimatedStickerNode\n",
+    "    private let animationNode: AnimatedStickerNode\n    private var glassgramLocalGift = false\n"
+)
+replace(
+    "                            strongSelf.isStarGift = isStarGift\n",
+    "                            strongSelf.isStarGift = isStarGift\n                            strongSelf.glassgramLocalGift = glassgramLocalGift\n"
+)
+replace(
+    "    @objc private func buttonPressed() {\n",
+    """    @objc private func buttonPressed() {
+        if self.glassgramLocalGift {
+            self.animationNode.playOnce()
+            return
+        }
+"""
+)
+replace(
+    "    override public func tapActionAtPoint(_ point: CGPoint, gesture: TapLongTapOrDoubleTapGesture, isEstimating: Bool) -> ChatMessageBubbleContentTapAction {\n",
+    """    override public func tapActionAtPoint(_ point: CGPoint, gesture: TapLongTapOrDoubleTapGesture, isEstimating: Bool) -> ChatMessageBubbleContentTapAction {
+        if self.glassgramLocalGift && gesture == .tap {
+            if self.buttonNode.frame.contains(point) {
+                return ChatMessageBubbleContentTapAction(content: .ignore)
+            }
+            return ChatMessageBubbleContentTapAction(content: .custom({ [weak self] in
+                self?.animationNode.playOnce()
+            }))
+        }
+"""
+)
+replace(
+    "                let isGiftMessageComposerPreview = item.attributes.isGiftMessageComposerPreview\n",
+    """                if glassgramLocalGift {
+                    buttonTitle = "Повторить анимацию"
+                }
+                let isGiftMessageComposerPreview = item.attributes.isGiftMessageComposerPreview
+"""
+)
+gift_ids = re.findall(r'(\d+): "GlassgramHoliday(\d+)"', text)
+assert len(gift_ids) == 11 and [int(index) for _, index in gift_ids] == list(range(1, 12))
 source.write_text(text, encoding="utf-8", newline="\n")
 resources = checkout / "Telegram/Telegram-iOS/Resources"
 resources.mkdir(parents=True, exist_ok=True)
 for index in range(1, 12):
     name = f"GlassgramHoliday{index}.tgs"
     shutil.copyfile(assets / name, resources / name)
+
+source = checkout / "submodules/TelegramUI/Sources/ChatControllerNode.swift"
+text = source.read_text(encoding="utf-8")
+catalog = [
+    ("Сердце", 15), ("Мишка", 15), ("Подарочная коробка", 25), ("Роза", 25),
+    ("Торт", 50), ("Букет", 50), ("Ракета", 50), ("Кубок", 100), ("Кольцо", 100),
+    ("Кристалл", 100), ("Шампанское", 50)
+]
+methods = (assets / "local-gifts.swift").read_text(encoding="utf-8-sig").replace(
+    "__GIFT_LIST__",
+    "\n".join(f'            ({identifier}, "{name}", {price}),' for (identifier, _), (name, price) in zip(gift_ids, catalog))
+)
+send = "    func sendCurrentMessage(silentPosting:"
+assert text.count(send) == 1
+text = text.replace(send, methods + "\n" + send, 1)
+start = text.index(send)
+intercept = """        let localGiftWords = textInputPanelNode.inputTextState.inputText.string.split(whereSeparator: { $0.isWhitespace })
+        if localGiftWords.first?.lowercased() == "/gifts" {
+            textInputPanelNode.text = ""
+            self.glassgramSendLocalGift(arguments: Array(localGiftWords.dropFirst()))
+            completion()
+            return
+        }
+"""
+anchor = "        guard let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode else {\n            return\n        }\n"
+assert anchor in text[start:]
+insert_at = text.index(anchor, start) + len(anchor)
+text = text[:insert_at] + intercept + text[insert_at:]
+source.write_text(text, encoding="utf-8", newline="\n")

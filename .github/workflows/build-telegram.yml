@@ -14,6 +14,10 @@ on:
         description: 'Ветка, тег или commit Telegram-iOS (пусто = закреплённый проверенный commit)'
         default: ''
         required: false
+      holiday_preview:
+        description: 'Пробная подмена 11 обычных подарков новогодними анимациями'
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -51,6 +55,18 @@ jobs:
           echo "Используем Telegram-iOS commit: $(git rev-parse HEAD)"
           git log -1 --oneline
           cat versions.json
+
+      - name: Получить файлы тестовой подмены подарков
+        if: inputs.holiday_preview
+        uses: actions/checkout@v4
+        with:
+          path: glassgram-overlay
+          persist-credentials: false
+
+      - name: Подменить анимации в витрине подарков
+        if: inputs.holiday_preview
+        run: |
+          python3 glassgram-overlay/.github/glassgram-holiday/patch.py telegram glassgram-overlay/.github/glassgram-holiday
 
       - name: Патч Major и online в видимом заголовке чата
         working-directory: telegram

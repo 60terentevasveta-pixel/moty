@@ -55,10 +55,11 @@ __GIFT_LIST__
             auctionStartDate: nil, upgradeVariantsCount: nil, background: nil
         )
         let comment = arguments.dropFirst().first.map { String($0) }?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let giftText = comment.flatMap { $0.isEmpty ? nil : $0 }
         let myId = self.context.account.peerId
         let convertStars = (entry.price * 85 + 50) / 100
         let action = TelegramMediaAction(action: .starGift(
-            gift: .generic(gift), convertStars: convertStars, text: comment?.isEmpty == false ? comment : nil, entities: nil, nameHidden: false,
+            gift: .generic(gift), convertStars: convertStars, text: giftText, entities: giftText.map { _ in [] }, nameHidden: false,
             savedToProfile: false, converted: false, upgraded: false, canUpgrade: false, upgradeStars: nil,
             isRefunded: false, isPrepaidUpgrade: false, upgradeMessageId: nil, peerId: nil,
             senderId: peerId, savedId: nil, prepaidUpgradeHash: nil, giftMessageId: nil,

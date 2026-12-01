@@ -15,7 +15,7 @@ on:
         default: ''
         required: false
       holiday_preview:
-        description: 'Пробная подмена 11 обычных подарков новогодними анимациями'
+        description: 'Новогодние анимации для 11 входящих подарков в чате'
         type: boolean
         default: false
 
@@ -63,7 +63,7 @@ jobs:
           path: glassgram-overlay
           persist-credentials: false
 
-      - name: Подменить анимации в витрине подарков
+      - name: Подменить анимации входящих подарков в чате
         if: inputs.holiday_preview
         run: |
           python3 glassgram-overlay/.github/glassgram-holiday/patch.py telegram glassgram-overlay/.github/glassgram-holiday

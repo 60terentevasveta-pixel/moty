@@ -1,82 +1,72 @@
-import sys
 import shutil
+import sys
 from pathlib import Path
 
 checkout, assets = map(Path, sys.argv[1:3])
+source = checkout / "submodules/TelegramUI/Components/Chat/ChatMessageGiftBubbleContentNode/Sources/ChatMessageGiftBubbleContentNode.swift"
+text = source.read_text(encoding="utf-8")
+def replace(before, after):
+    global text
+    if text.count(before) != 1:
+        raise RuntimeError(f"{source}: expected exactly one occurrence of {before!r}")
+    text = text.replace(before, after, 1)
 
-def edit(filename, changes):
-    path = checkout / "submodules/TelegramUI/Components/Gifts" / filename
-    text = path.read_text(encoding="utf-8")
-    for before, after in changes:
-        if text.count(before) != 1:
-            raise RuntimeError(f"{path}: expected exactly one occurrence of {before!r}")
-        text = text.replace(before, after, 1)
-    path.write_text(text, encoding="utf-8", newline="\n")
-
-edit("GiftItemComponent/Sources/GiftItemComponent.swift", [
-    ("    let subject: GiftItemComponent.Subject\n", "    let subject: GiftItemComponent.Subject\n    let localPreviewAnimation: String?\n"),
-    ("        subject: GiftItemComponent.Subject,\n", "        subject: GiftItemComponent.Subject,\n        localPreviewAnimation: String? = nil,\n"),
-    ("        self.subject = subject\n", "        self.subject = subject\n        self.localPreviewAnimation = localPreviewAnimation\n"),
-    ("        if lhs.subject != rhs.subject {\n", "        if lhs.subject != rhs.subject || lhs.localPreviewAnimation != rhs.localPreviewAnimation {\n"),
-    ("""            case let .starGift(gift, _):
-                animationFile = gift.file
-                emoji = ChatTextInputTextCustomEmojiAttribute(
-                    interactivelySelectedFromPackId: nil,
-                    fileId: gift.file.fileId.id,
-                    file: gift.file
-                )
-                animationOffset = 16.0
-""", """            case let .starGift(gift, _):
-                if let name = component.localPreviewAnimation {
-                    emoji = ChatTextInputTextCustomEmojiAttribute(
-                        interactivelySelectedFromPackId: nil,
-                        fileId: 0,
-                        file: nil,
-                        custom: .animation(name: name)
-                    )
-                } else {
-                    animationFile = gift.file
-                    emoji = ChatTextInputTextCustomEmojiAttribute(
-                        interactivelySelectedFromPackId: nil,
-                        fileId: gift.file.fileId.id,
-                        file: gift.file
-                    )
-                }
-                animationOffset = 16.0
-"""),
-    ("            let animationSourceUpdated = previousComponent?.context !== component.context\n",
-     "            let animationSourceUpdated = previousComponent?.context !== component.context\n                || previousComponent?.localPreviewAnimation != component.localPreviewAnimation\n"),
-])
-
-edit("GiftOptionsScreen/Sources/GiftOptionsScreen.swift", [
-    ("            let visibleBounds = self.scrollView.bounds.insetBy(dx: 0.0, dy: -10.0)\n            if let starGifts",
-     """            // Map the regular store's unfiltered order, so tabs keep the same model for a gift.
-            var holidayPreviews: [Int64: String] = [:]
-            if self.starsFilter != .transfer, self.starsFilter != .resale, let catalog = self.state?.starGifts {
-                for entry in catalog {
-                    guard case let .generic(gift) = entry, gift.price > 0,
-                          gift.availability == nil, !gift.flags.contains(.isAuction),
-                          holidayPreviews[gift.id] == nil else {
-                        continue
-                    }
-                    holidayPreviews[gift.id] = "GlassgramHoliday\\(holidayPreviews.count + 1)"
-                    if holidayPreviews.count == 11 {
-                        break
-                    }
-                }
-            }
-            let visibleBounds = self.scrollView.bounds.insetBy(dx: 0.0, dy: -10.0)
-            if let starGifts"""),
-    ("                        var lockedUntilDate: Int32?\n                        let subject: GiftItemComponent.Subject",
-     """                        var lockedUntilDate: Int32?
-                        var localPreviewAnimation: String? = nil
-                        let subject: GiftItemComponent.Subject"""),
-    ("                            lockedUntilDate = gift.lockedUntilDate\n", "                            lockedUntilDate = gift.lockedUntilDate\n                            localPreviewAnimation = holidayPreviews[gift.id]\n"),
-    ("                                            subject: subject,\n                                            ribbon: ribbon,", "                                            subject: subject,\n                                            localPreviewAnimation: localPreviewAnimation,\n                                            ribbon: ribbon,"),
-    ("                                        guard let self else {\n                                            return\n                                        }\n                                        self.openGift(gift: gift)\n",
-     "                                        guard let self, localPreviewAnimation == nil else {\n                                            return\n                                        }\n                                        self.openGift(gift: gift)\n"),
-])
-
+replace(
+    "public class ChatMessageGiftBubbleContentNode: ChatMessageBubbleContentNode {\n",
+    """public class ChatMessageGiftBubbleContentNode: ChatMessageBubbleContentNode {
+    private static let glassgramHolidayModels: [Int64: String] = [
+        5170145012310081615: "GlassgramHoliday1",
+        5170233102089322756: "GlassgramHoliday2",
+        5170250947678437525: "GlassgramHoliday3",
+        5168103777563050263: "GlassgramHoliday4",
+        5170144170496491616: "GlassgramHoliday5",
+        5170314324215857265: "GlassgramHoliday6",
+        5170564780938756245: "GlassgramHoliday7",
+        5168043875654172773: "GlassgramHoliday8",
+        5170690322832818290: "GlassgramHoliday9",
+        5170521118301225164: "GlassgramHoliday10",
+        6028601630662853006: "GlassgramHoliday11"
+    ]
+"""
+)
+replace(
+    "                var animationFile: TelegramMediaFile?\n",
+    "                var animationFile: TelegramMediaFile?\n                var glassgramHolidayModel: String? = nil\n"
+)
+replace(
+    """                                let isChannelGift = item.message.id.peerId.namespace == Namespaces.Peer.CloudChannel || channelPeerId != nil
+                                if isSelfGift {
+""",
+    """                                let isChannelGift = item.message.id.peerId.namespace == Namespaces.Peer.CloudChannel || channelPeerId != nil
+                                let accountId = item.context.account.peerId
+                                let isReceivedFromAnotherUser = !isSelfGift || (toPeerId == accountId && senderPeerId != nil && senderPeerId != accountId)
+                                if incoming && !isChannelGift && !item.presentationData.isPreview && !isRefunded && isReceivedFromAnotherUser {
+                                    glassgramHolidayModel = ChatMessageGiftBubbleContentNode.glassgramHolidayModels[gift.id]
+                                }
+                                if isSelfGift {
+"""
+)
+replace(
+    "                            if let displayedAnimationFile {\n",
+    """                            if let glassgramHolidayModel {
+                                animationSourceId = glassgramHolidayModel
+                            } else if let displayedAnimationFile {
+"""
+)
+replace(
+    "                                if let file = displayedAnimationFile {\n",
+    """                                if let glassgramHolidayModel {
+                                    strongSelf.animationNode.setup(
+                                        source: AnimatedStickerNodeLocalFileSource(name: glassgramHolidayModel),
+                                        width: 384,
+                                        height: 384,
+                                        playbackMode: .once,
+                                        mode: .direct(cachePathPrefix: nil)
+                                    )
+                                } else if let file = displayedAnimationFile {
+"""
+)
+source.write_text(text, encoding="utf-8", newline="\n")
 resources = checkout / "Telegram/Telegram-iOS/Resources"
 resources.mkdir(parents=True, exist_ok=True)
 for index in range(1, 12):

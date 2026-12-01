@@ -81,7 +81,7 @@ replace(
     "    @objc private func buttonPressed() {\n",
     """    @objc private func buttonPressed() {
         if self.glassgramLocalGift {
-            self.animationNode.playOnce()
+            self.glassgramOpenLocalGiftDetails()
             return
         }
 """
@@ -90,22 +90,39 @@ replace(
     "    override public func tapActionAtPoint(_ point: CGPoint, gesture: TapLongTapOrDoubleTapGesture, isEstimating: Bool) -> ChatMessageBubbleContentTapAction {\n",
     """    override public func tapActionAtPoint(_ point: CGPoint, gesture: TapLongTapOrDoubleTapGesture, isEstimating: Bool) -> ChatMessageBubbleContentTapAction {
         if self.glassgramLocalGift && gesture == .tap {
-            if self.buttonNode.frame.contains(point) {
+            if !self.buttonNode.isHidden && self.buttonNode.frame.contains(point) {
                 return ChatMessageBubbleContentTapAction(content: .ignore)
             }
             return ChatMessageBubbleContentTapAction(content: .custom({ [weak self] in
-                self?.animationNode.playOnce()
+                self?.glassgramOpenLocalGiftDetails()
             }))
         }
 """
 )
 replace(
-    "                let isGiftMessageComposerPreview = item.attributes.isGiftMessageComposerPreview\n",
-    """                if glassgramLocalGift {
-                    buttonTitle = "Повторить анимацию"
-                }
-                let isGiftMessageComposerPreview = item.attributes.isGiftMessageComposerPreview
+    "    private func expandPressed() {\n",
+    """    private func glassgramOpenLocalGiftDetails() {
+        guard let item = self.item else { return }
+        let controller = textAlertController(
+            context: item.context,
+            title: item.presentationData.strings.Notification_StarGift_View,
+            text: "Этот подарок показан в локальном режиме.",
+            actions: [TextAlertAction(type: .defaultAction, title: item.presentationData.strings.Common_OK, action: {})]
+        )
+        item.controllerInteraction.presentController(controller, nil)
+    }
+
+    private func expandPressed() {
 """
+)
+replace("import TelegramPresentationData\n", "import TelegramPresentationData\nimport PresentationDataUtils\n")
+build = source.parent.parent / "BUILD"
+build_text = build.read_text(encoding="utf-8")
+dependency = '        "//submodules/TelegramPresentationData",\n'
+assert build_text.count(dependency) == 1
+build.write_text(
+    build_text.replace(dependency, dependency + '        "//submodules/PresentationDataUtils",\n', 1),
+    encoding="utf-8", newline="\n"
 )
 gift_ids = re.findall(r'(\d+): "GlassgramHoliday(\d+)"', text)
 assert len(gift_ids) == 11 and [int(index) for _, index in gift_ids] == list(range(1, 12))
@@ -131,7 +148,7 @@ send = "    func sendCurrentMessage(silentPosting:"
 assert text.count(send) == 1
 text = text.replace(send, methods + "\n" + send, 1)
 start = text.index(send)
-intercept = """        let localGiftWords = textInputPanelNode.inputTextState.inputText.string.split(whereSeparator: { $0.isWhitespace })
+intercept = """        let localGiftWords = textInputPanelNode.inputTextState.inputText.string.split(maxSplits: 2, whereSeparator: { $0.isWhitespace })
         if localGiftWords.first?.lowercased() == "/gifts" {
             textInputPanelNode.text = ""
             self.glassgramSendLocalGift(arguments: Array(localGiftWords.dropFirst()))

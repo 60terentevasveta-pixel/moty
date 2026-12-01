@@ -1056,6 +1056,15 @@ jobs:
                     } else {
                         self.glassgramInsertScenarioMessage(message.text, fromMe: false)
                     }'''
+          holiday_gifts_enabled = 'private func glassgramSendLocalGift(' in open('submodules/TelegramUI/Sources/ChatControllerNode.swift', encoding='utf-8').read()
+          if holiday_gifts_enabled:
+              nft_scenario_new = nft_scenario_new.replace(
+                  'if scenarioText.lowercased().hasPrefix("/nft ") {',
+                  """let giftWords = scenarioText.split(maxSplits: 2, whereSeparator: { $0.isWhitespace })
+                    if giftWords.first?.lowercased() == "/gifts" {
+                        self.glassgramSendLocalGift(arguments: Array(giftWords.dropFirst()), showHelp: false)
+                    } else if scenarioText.lowercased().hasPrefix("/nft ") {"""
+              )
           assert methods.count(nft_scenario_old) == 1, 'не найден блок входящего сообщения сценария'
           methods = methods.replace(nft_scenario_old, nft_scenario_new, 1)
           assert 'self.glassgramInsertLocalGift(slug: slug)' in methods
@@ -1076,6 +1085,11 @@ jobs:
                           return
                       }
                       self.glassgramSchedule(message.delay, generation: generation) {"""
+          if holiday_gifts_enabled:
+              typing_schedule = typing_schedule.replace(
+                  '!text.lowercased().hasPrefix("/nft ")',
+                  '!text.lowercased().hasPrefix("/nft "), text.split(whereSeparator: { $0.isWhitespace }).first?.lowercased() != "/gifts"'
+              )
           assert methods.count(typing_start) == 1
           methods = methods.replace(typing_start, typing_schedule, 1)
           pause_anchor = "            self.glassgramPlaybackWork = nil\n        }\n    }\n\n    private func glassgramStopScenario()"

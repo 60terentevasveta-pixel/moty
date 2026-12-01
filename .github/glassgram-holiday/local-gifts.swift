@@ -11,24 +11,25 @@
         ), in: .window(.root))
     }
 
-    private func glassgramSendLocalGift(arguments: [Substring]) {
+    private func glassgramSendLocalGift(arguments: [Substring], showHelp: Bool = true) {
         let gifts: [(id: Int64, name: String, price: Int64)] = [
 __GIFT_LIST__
         ]
-        guard arguments.count == 1, let number = Int(arguments[0]), number > 0, number <= gifts.count else {
+        guard let first = arguments.first, let number = Int(first), number > 0, number <= gifts.count else {
+            guard showHelp else { return }
             let list = gifts.enumerated().map { index, gift in
                 "\(index + 1). \(gift.name) · \(gift.price) ⭐"
             }.joined(separator: "\n")
-            self.glassgramShowLocalGiftHelp("Напиши /gifts и номер, например /gifts 1.\n\n" + list)
+            self.glassgramShowLocalGiftHelp("Напиши /gifts и номер. Подпись можно добавить после номера, например /gifts 1 С Новым годом!\n\n" + list)
             return
         }
-        guard let peerId = self.chatLocation.peerId else {
-            self.glassgramShowLocalGiftHelp("Открой чат, чтобы добавить подарок.")
+        guard let peerId = self.chatLocation.peerId, peerId.namespace == Namespaces.Peer.CloudUser, peerId != self.context.account.peerId else {
+            if showHelp { self.glassgramShowLocalGiftHelp("Открой личный чат с собеседником.") }
             return
         }
         guard let url = Bundle.main.url(forResource: "GlassgramHoliday\(number)", withExtension: "tgs"),
               let data = try? Data(contentsOf: url) else {
-            self.glassgramShowLocalGiftHelp("Анимация отсутствует в этой сборке.")
+            if showHelp { self.glassgramShowLocalGiftHelp("Анимация отсутствует в этой сборке.") }
             return
         }
 
@@ -53,19 +54,21 @@ __GIFT_LIST__
             perUserLimit: nil, lockedUntilDate: nil, auctionSlug: nil, auctionGiftsPerRound: nil,
             auctionStartDate: nil, upgradeVariantsCount: nil, background: nil
         )
+        let comment = arguments.dropFirst().first.map { String($0) }?.trimmingCharacters(in: .whitespacesAndNewlines)
         let myId = self.context.account.peerId
+        let convertStars = (entry.price * 85 + 50) / 100
         let action = TelegramMediaAction(action: .starGift(
-            gift: .generic(gift), convertStars: nil, text: nil, entities: nil, nameHidden: false,
+            gift: .generic(gift), convertStars: convertStars, text: comment?.isEmpty == false ? comment : nil, entities: nil, nameHidden: false,
             savedToProfile: false, converted: false, upgraded: false, canUpgrade: false, upgradeStars: nil,
-            isRefunded: false, isPrepaidUpgrade: false, upgradeMessageId: nil, peerId: peerId,
-            senderId: nil, savedId: nil, prepaidUpgradeHash: nil, giftMessageId: nil,
-            upgradeSeparate: false, isAuctionAcquired: false, toPeerId: peerId, number: nil
+            isRefunded: false, isPrepaidUpgrade: false, upgradeMessageId: nil, peerId: nil,
+            senderId: peerId, savedId: nil, prepaidUpgradeHash: nil, giftMessageId: nil,
+            upgradeSeparate: false, isAuctionAcquired: false, toPeerId: myId, number: nil
         ))
         let message = StoreMessage(
             peerId: peerId, namespace: Namespaces.Message.Local, customStableId: nil, globallyUniqueId: nil,
             groupingKey: nil, threadId: self.chatLocation.threadId, timestamp: Int32(Date().timeIntervalSince1970),
-            flags: [], tags: [], globalTags: [], localTags: [], forwardInfo: nil,
-            authorId: myId, text: "", attributes: [], media: [action]
+            flags: [.Incoming], tags: [], globalTags: [], localTags: [], forwardInfo: nil,
+            authorId: peerId, text: "", attributes: [], media: [action]
         )
         let _ = self.context.account.postbox.transaction { transaction -> Void in
             let _ = transaction.addMessages([message], location: .Random)

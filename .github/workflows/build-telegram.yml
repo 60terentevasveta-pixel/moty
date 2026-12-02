@@ -1111,6 +1111,59 @@ jobs:
               }
 
           """
+          emoji_helper = """    private func glassgramScenarioEmojiText(_ input: String) -> (text: String, entities: [MessageTextEntity]) {
+                  guard let pattern = try? NSRegularExpression(pattern: #"\\[\\[([^:\\[\\]\\r\\n]+):([0-9]{1,19})\\]\\]"#) else {
+                      return (input, [])
+                  }
+                  let original = input as NSString
+                  var text = ""
+                  var entities: [MessageTextEntity] = []
+                  var offset = 0
+                  for match in pattern.matches(in: input, range: NSRange(location: 0, length: original.length)) {
+                      guard let fileId = Int64(original.substring(with: match.range(at: 2))), fileId > 0 else {
+                          continue
+                      }
+                      text += original.substring(with: NSRange(location: offset, length: match.range.location - offset))
+                      let fallback = original.substring(with: match.range(at: 1))
+                      let start = text.utf16.count
+                      text += fallback
+                      entities.append(MessageTextEntity(range: start ..< text.utf16.count, type: .CustomEmoji(stickerPack: nil, fileId: fileId)))
+                      offset = NSMaxRange(match.range)
+                  }
+                  text += original.substring(from: offset)
+                  return (text, entities)
+              }
+
+          """
+          scenario_text_start = '    private func glassgramInsertScenarioMessage(_ text: String, fromMe: Bool) {'
+          scenario_photo_start = '    private func glassgramInsertScenarioPhoto('
+          assert methods.count(scenario_text_start) == 1 and methods.count(scenario_photo_start) == 1
+          emoji_start = methods.index(scenario_text_start)
+          emoji_end = methods.index(scenario_photo_start, emoji_start)
+          emoji_message = methods[emoji_start:emoji_end]
+          emoji_message = emoji_message.replace('        let storeMessage = StoreMessage(', '        let parsed = self.glassgramScenarioEmojiText(text)\n        let storeMessage = StoreMessage(', 1)
+          assert emoji_message.count('            text: text,\n            attributes: [],') == 1
+          emoji_message = emoji_message.replace(
+              '            text: text,\n            attributes: [],',
+              '            text: parsed.text,\n            attributes: parsed.entities.isEmpty ? [] : [TextEntitiesMessageAttribute(entities: parsed.entities)],',
+              1
+          )
+          methods = methods[:emoji_start] + emoji_helper + emoji_message + methods[emoji_end:]
+          assert methods.count('let characters = Array(message.text)') == 1
+          methods = methods.replace('let characters = Array(message.text)', 'let characters = Array(self.glassgramScenarioEmojiText(message.text).text)', 1)
+          emoji_playback_start = '        playMessage(0)\n'
+          assert methods.count(emoji_playback_start) == 1
+          methods = methods.replace(emoji_playback_start, """        let emojiIds = Set(scenario.messages.flatMap { message in
+                  self.glassgramScenarioEmojiText(message.text).entities.compactMap { entity -> Int64? in
+                      if case let .CustomEmoji(_, fileId) = entity.type { return fileId }
+                      return nil
+                  }
+              })
+              if !emojiIds.isEmpty {
+                  let _ = self.context.engine.stickers.resolveInlineStickers(fileIds: Array(emojiIds)).startStandalone()
+              }
+              playMessage(0)
+          """, 1)
           props = base64.b64decode(
               'ICAgIHByaXZhdGUgdmFyIGdsYXNzZ3JhbVBsYXliYWNrV29yazogRGlzcGF0Y2hXb3JrSXRlbT8KICAgIHByaXZhdGUgdmFy'
               'IGdsYXNzZ3JhbVBsYXliYWNrR2VuZXJhdGlvbjogSW50ID0gMAogICAgcHJpdmF0ZSB2YXIgZ2xhc3NncmFtUGxheWJhY2tQ'

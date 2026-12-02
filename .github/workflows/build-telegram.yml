@@ -438,18 +438,28 @@ jobs:
           'bGU6IHByZXNlbnRhdGlvbkRhdGEuc3RyaW5ncy5Db21tb25fT0ssIGFjdGlvbjoge30pXSksIGluOiAud2luZG93KC'
           '5yb290KSkKICAgICAgICB9KQogICAgfQogICAgCg=='
           )
-          intercept_b64 = (
-          'ICAgICAgICBsZXQgZ2xhc3NncmFtVGV4dCA9IHRleHRJbnB1dFBhbmVsTm9kZS5pbnB1dFRleHRTdGF0ZS5pbnB1dF'
-          'RleHQuc3RyaW5nLnRyaW1taW5nQ2hhcmFjdGVycyhpbjogLndoaXRlc3BhY2VzQW5kTmV3bGluZXMpCiAgICAgICAg'
-          'aWYgZ2xhc3NncmFtVGV4dC5sb3dlcmNhc2VkKCkuaGFzUHJlZml4KCIvbmZ0ICIpIHsKICAgICAgICAgICAgbGV0IG'
-          'dsYXNzZ3JhbVJhdyA9IFN0cmluZyhnbGFzc2dyYW1UZXh0LmRyb3BGaXJzdCg1KSkudHJpbW1pbmdDaGFyYWN0ZXJz'
-          'KGluOiAud2hpdGVzcGFjZXNBbmROZXdsaW5lcykKICAgICAgICAgICAgbGV0IGdsYXNzZ3JhbVNsdWcgPSBnbGFzc2'
-          'dyYW1SYXcuY29tcG9uZW50cyhzZXBhcmF0ZWRCeTogIi8iKS5sYXN0ID8/IGdsYXNzZ3JhbVJhdwogICAgICAgICAg'
-          'ICB0ZXh0SW5wdXRQYW5lbE5vZGUudGV4dCA9ICIiCiAgICAgICAgICAgIHNlbGYuZ2xhc3NncmFtSW5zZXJ0TG9jYW'
-          'xHaWZ0KHNsdWc6IGdsYXNzZ3JhbVNsdWcpCiAgICAgICAgICAgIHJldHVybgogICAgICAgIH0K'
-          )
           helper = base64.b64decode(helper_b64).decode('utf-8')
-          intercept = base64.b64decode(intercept_b64).decode('utf-8')
+          old_signature = '    func glassgramInsertLocalGift(slug: String) {'
+          old_caption = 'text: nil, entities: nil, nameHidden: false'
+          assert helper.count(old_signature) == 1 and helper.count(old_caption) == 1
+          helper = helper.replace(old_signature, '    func glassgramInsertLocalGift(slug: String, comment: String?) {', 1)
+          helper = helper.replace(old_caption, 'text: comment, entities: comment.map { _ in [] }, nameHidden: false', 1)
+          helper += """\n    private func glassgramHandleNFTCommand(_ input: String) -> Bool {
+                  let words = input.split(maxSplits: 2, whereSeparator: { $0.isWhitespace })
+                  guard words.first?.lowercased() == "/nft", words.count >= 2 else { return false }
+                  let address = String(words[1])
+                  let path = URLComponents(string: address)?.path ?? address
+                  let slug = path.split(separator: "/").last.map { String($0) } ?? address
+                  let caption = words.count == 3 ? String(words[2]).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+                  self.glassgramInsertLocalGift(slug: slug, comment: caption.isEmpty ? nil : caption)
+                  return true
+              }
+          """
+          intercept = """        if self.glassgramHandleNFTCommand(textInputPanelNode.inputTextState.inputText.string) {
+                      textInputPanelNode.text = ""
+                      return
+                  }
+          """
           s = s.replace(anchor, helper + anchor + intercept)
           open(p, 'w', encoding='utf-8').write(s)
           print('команда /nft добавлена')
@@ -1048,29 +1058,24 @@ jobs:
           panel = panel.replace(close_method, open_method, 1)
           nft_scenario_old = '                    self.glassgramInsertScenarioMessage(message.text, fromMe: false)'
           nft_scenario_new = '''                    let scenarioText = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if scenarioText.lowercased().hasPrefix("/nft ") {
-                        let slug = String(scenarioText.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !slug.isEmpty {
-                            self.glassgramInsertLocalGift(slug: slug)
-                        }
-                    } else {
+                    if !self.glassgramHandleNFTCommand(scenarioText) {
                         self.glassgramInsertScenarioMessage(message.text, fromMe: false)
                     }'''
           holiday_gifts_enabled = 'private func glassgramSendLocalGift(' in open('submodules/TelegramUI/Sources/ChatControllerNode.swift', encoding='utf-8').read()
           if holiday_gifts_enabled:
               nft_scenario_new = nft_scenario_new.replace(
-                  'if scenarioText.lowercased().hasPrefix("/nft ") {',
+                  'if !self.glassgramHandleNFTCommand(scenarioText) {',
                   """let giftWords = scenarioText.split(maxSplits: 2, whereSeparator: { $0.isWhitespace })
                     if giftWords.first?.lowercased() == "/gifts" {
                         self.glassgramSendLocalGift(arguments: Array(giftWords.dropFirst()), showHelp: false)
-                    } else if scenarioText.lowercased().hasPrefix("/nft ") {"""
+                    } else if !self.glassgramHandleNFTCommand(scenarioText) {"""
               )
           assert methods.count(nft_scenario_old) == 1, 'не найден блок входящего сообщения сценария'
           methods = methods.replace(nft_scenario_old, nft_scenario_new, 1)
-          assert 'self.glassgramInsertLocalGift(slug: slug)' in methods
+          assert 'self.glassgramHandleNFTCommand(scenarioText)' in methods
           typing_start = """            self.glassgramSchedule(message.delay, generation: generation) {"""
           typing_schedule = """            let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                      if !message.fromMe, message.imageData == nil, !text.isEmpty, !text.lowercased().hasPrefix("/nft ") {
+                      if !message.fromMe, message.imageData == nil, !text.isEmpty, text.split(whereSeparator: { $0.isWhitespace }).first?.lowercased() != "/nft" {
                           let typingDuration = min(1.5, max(0.8, message.delay))
                           self.glassgramSchedule(max(0.0, message.delay - typingDuration), generation: generation) {
                               self.glassgramIncomingTyping = true
@@ -1087,8 +1092,8 @@ jobs:
                       self.glassgramSchedule(message.delay, generation: generation) {"""
           if holiday_gifts_enabled:
               typing_schedule = typing_schedule.replace(
-                  '!text.lowercased().hasPrefix("/nft ")',
-                  '!text.lowercased().hasPrefix("/nft "), text.split(whereSeparator: { $0.isWhitespace }).first?.lowercased() != "/gifts"'
+                  'text.split(whereSeparator: { $0.isWhitespace }).first?.lowercased() != "/nft"',
+                  'text.split(whereSeparator: { $0.isWhitespace }).first?.lowercased() != "/nft", text.split(whereSeparator: { $0.isWhitespace }).first?.lowercased() != "/gifts"'
               )
           assert methods.count(typing_start) == 1
           methods = methods.replace(typing_start, typing_schedule, 1)
@@ -1120,7 +1125,7 @@ jobs:
               f.write(panel)
           p = 'submodules/TelegramUI/Sources/ChatControllerNode.swift'
           source = open(p, encoding='utf-8').read()
-          nft_anchor = '    func glassgramInsertLocalGift(slug: String) {\n'
+          nft_anchor = '    func glassgramInsertLocalGift(slug: String, comment: String?) {\n'
           assert source.count(nft_anchor) == 1, '/nft патч не найден: сценарии не будут применены'
           property_anchor = '    private weak var controller: ChatControllerImpl?\n'
           assert source.count(property_anchor) == 1, 'не найдено поле controller'

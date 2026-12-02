@@ -443,7 +443,10 @@ jobs:
           old_caption = 'text: nil, entities: nil, nameHidden: false'
           assert helper.count(old_signature) == 1 and helper.count(old_caption) == 1
           helper = helper.replace(old_signature, '    func glassgramInsertLocalGift(slug: String, comment: String?) {', 1)
-          helper = helper.replace(old_caption, 'text: comment, entities: comment.map { _ in [] }, nameHidden: false', 1)
+          insert_nft = '    func glassgramInsertLocalGift(slug: String, comment: String?) {\n'
+          assert helper.count(insert_nft) == 1
+          helper = helper.replace(insert_nft, insert_nft + '        let caption = comment.map { self.glassgramScenarioEmojiText($0) }\n', 1)
+          helper = helper.replace(old_caption, 'text: caption?.text, entities: caption?.entities, nameHidden: false', 1)
           helper += """\n    private func glassgramHandleNFTCommand(_ input: String) -> Bool {
                   let words = input.split(maxSplits: 2, whereSeparator: { $0.isWhitespace })
                   guard words.first?.lowercased() == "/nft", words.count >= 2 else { return false }

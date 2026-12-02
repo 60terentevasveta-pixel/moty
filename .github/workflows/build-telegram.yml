@@ -1173,6 +1173,137 @@ jobs:
               'IERvdWJsZSA9IDAuMAogICAgcHJpdmF0ZSB2YXIgZ2xhc3NncmFtUmVtYWluaW5nRGVsYXk6IERvdWJsZSA9IDAuMAo='
           ).decode('utf-8')
           props += "    private var glassgramIncomingTyping = false\n"
+          scenario_emoji_helpers = r"""
+          private let glassgramEmojiMarker = NSAttributedString.Key("GlassgramScenarioEmoji")
+
+          private func glassgramEditorText(_ stored: String) -> NSAttributedString {
+              let output = NSMutableAttributedString(string: stored)
+              guard let pattern = try? NSRegularExpression(pattern: #"\[\[([^:\[\]\r\n]+):([0-9]{1,19})\]\]"#) else { return output }
+              let source = stored as NSString
+              for match in pattern.matches(in: stored, range: NSRange(location: 0, length: source.length)).reversed() {
+                  guard let id = Int64(source.substring(with: match.range(at: 2))), id > 0 else { continue }
+                  let emoji = source.substring(with: match.range(at: 1))
+                  output.replaceCharacters(in: match.range, with: NSAttributedString(
+                      string: emoji,
+                      attributes: [glassgramEmojiMarker: "\(id)/\(UUID().uuidString)"]
+                  ))
+              }
+              return output
+          }
+
+          private func glassgramStoredEditorText(_ field: UITextField?) -> String {
+              guard let text = field?.attributedText, text.length > 0 else { return field?.text ?? "" }
+              let output = NSMutableString(string: text.string)
+              let original = text.string as NSString
+              text.enumerateAttribute(glassgramEmojiMarker, in: NSRange(location: 0, length: text.length), options: .reverse) { value, range, _ in
+                  if let marker = value as? String, let id = marker.split(separator: "/").first {
+                      output.replaceCharacters(in: range, with: "[[\(original.substring(with: range)):\(id)]]")
+                  }
+              }
+              return output as String
+          }
+
+
+          """
+          scenario_emoji_picker = r"""
+              private func configureScenarioTextField(_ field: UITextField, alert: UIAlertController, initialText: String = "") {
+                  field.placeholder = "Текст сообщения"
+                  field.allowsEditingTextAttributes = true
+                  field.attributedText = glassgramEditorText(initialText)
+                  let button = UIButton(type: .system)
+                  button.frame = CGRect(x: 0, y: 0, width: 36, height: 32)
+                  button.setImage(UIImage(systemName: "face.smiling"), for: .normal)
+                  button.accessibilityLabel = "Выбрать эмодзи"
+                  button.addAction(UIAction { [weak self, weak field, weak alert, weak button] _ in
+                      guard let self, let field, let alert, let button else { return }
+                      let old = field.attributedText ?? NSAttributedString(string: field.text ?? "")
+                      let selection = field.selectedTextRange.map {
+                          NSRange(location: field.offset(from: field.beginningOfDocument, to: $0.start), length: field.offset(from: $0.start, to: $0.end))
+                      } ?? NSRange(location: old.length, length: 0)
+                      field.resignFirstResponder()
+                      let picker = EmojiStatusSelectionController(
+                          context: self.context,
+                          mode: .backgroundSelection(completion: { [weak field] file in
+                              guard let field, let file, file.fileId.id > 0 else { return }
+                              let emoji = file.attributes.compactMap { attribute -> String? in
+                                  if case let .CustomEmoji(_, _, alt, _) = attribute,
+                                     !alt.isEmpty, alt.rangeOfCharacter(from: CharacterSet(charactersIn: ":[]").union(.newlines)) == nil {
+                                      return alt
+                                  }
+                                  return nil
+                              }.first ?? "✨"
+                              let value = NSMutableAttributedString(attributedString: old)
+                              let position = max(0, min(selection.location, old.length))
+                    let safeRange = NSRange(location: position, length: max(0, min(selection.length, old.length - position)))
+                              value.replaceCharacters(in: safeRange, with: NSAttributedString(
+                                  string: emoji,
+                                  attributes: [glassgramEmojiMarker: "\(file.fileId.id)/\(UUID().uuidString)"]
+                              ))
+                              field.attributedText = value
+                              if let caret = field.position(from: field.beginningOfDocument, offset: safeRange.location + emoji.utf16.count) {
+                                  field.selectedTextRange = field.textRange(from: caret, to: caret)
+                              }
+                              field.typingAttributes = field.font.map { [.font: $0] } ?? [:]
+                          }),
+                          sourceView: button,
+                          emojiContent: EmojiPagerContentComponent.emojiInputData(
+                              context: self.context,
+                              animationCache: self.context.animationCache,
+                              animationRenderer: self.context.animationRenderer,
+                              isStandalone: false,
+                              subject: .emoji,
+                              hasTrending: true,
+                              topReactionItems: [],
+                              areUnicodeEmojiEnabled: false,
+                              areCustomEmojiEnabled: true,
+                              chatPeerId: nil,
+                              hasSearch: false,
+                              forceHasPremium: true
+                          ),
+                          currentSelection: nil,
+                          destinationItemView: { nil }
+                      )
+                      alert.present(picker, animated: false)
+                  }, for: .touchUpInside)
+                  field.rightView = button
+                  field.rightViewMode = .always
+              }
+
+
+          """
+          def scenario_panel_replace(before, after):
+              global panel
+              assert panel.count(before) == 1, before
+              panel = panel.replace(before, after, 1)
+          scenario_panel_replace("import UIKit\n", "import UIKit\nimport AccountContext\nimport EntityKeyboard\nimport EmojiStatusSelectionComponent\n")
+          scenario_panel_replace(
+              "    init(onPlay: @escaping (GlassgramScenario) -> Void) {\n",
+              "    private let context: AccountContext\n\n    init(context: AccountContext, onPlay: @escaping (GlassgramScenario) -> Void) {\n        self.context = context\n"
+          )
+          scenario_panel_replace("GlassgramScenarioEditorController(scenario: item", "GlassgramScenarioEditorController(context: self.context, scenario: item")
+          scenario_panel_replace(
+              "    init(scenario: GlassgramScenario, onPlay: @escaping (GlassgramScenario) -> Void, onSave: @escaping (GlassgramScenario) -> Void) {\n",
+              "    private let context: AccountContext\n\n    init(context: AccountContext, scenario: GlassgramScenario, onPlay: @escaping (GlassgramScenario) -> Void, onSave: @escaping (GlassgramScenario) -> Void) {\n        self.context = context\n"
+          )
+          scenario_panel_replace('        alert.addTextField { $0.placeholder = "Текст сообщения" }', '        alert.addTextField { self.configureScenarioTextField($0, alert: alert) }')
+          scenario_panel_replace(
+              "        guard let text = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }",
+              "        let text = glassgramStoredEditorText(alert?.textFields?.first).trimmingCharacters(in: .whitespacesAndNewlines)\n        guard !text.isEmpty else { return }"
+          )
+          scenario_panel_replace(
+              '        alert.addTextField { $0.text = message.text }',
+              '        alert.addTextField { if message.imageData == nil { self.configureScenarioTextField($0, alert: alert, initialText: message.text) } else { $0.text = message.text } }'
+          )
+          scenario_panel_replace(
+              '            guard let self, let text = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }',
+              '            guard let self else { return }\n            let text = glassgramStoredEditorText(alert?.textFields?.first).trimmingCharacters(in: .whitespacesAndNewlines)'
+          )
+          scenario_panel_replace('message.imageData == nil ? message.text :', 'message.imageData == nil ? glassgramEditorText(message.text).string :')
+          scenario_panel_replace('    @objc private func addMessage() {', scenario_emoji_picker + '\n    @objc private func addMessage() {')
+          panel += '\n' + scenario_emoji_helpers
+          editor_launch = 'GlassgramScenarioListController(onPlay:'
+          assert methods.count(editor_launch) == 1
+          methods = methods.replace(editor_launch, 'GlassgramScenarioListController(context: self.context, onPlay:', 1)
           panel_path = 'submodules/TelegramUI/Sources/GlassgramPanel.swift'
           with open(panel_path, 'w', encoding='utf-8') as f:
               f.write(panel)

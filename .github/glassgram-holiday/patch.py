@@ -115,18 +115,107 @@ replace(
     private func expandPressed() {
 """
 )
+replace("import AnimatedStickerNode\n", "import AnimatedStickerNode\nimport ConfettiEffect\n")
+replace(
+    "            } else if item.message.flags.contains(.Incoming) {\n",
+    """            } else if self.glassgramLocalGift && item.message.flags.contains(.Incoming) {
+                alreadySeen = self.internalPlayedOnce || item.controllerInteraction.seenOneTimeAnimatedMedia.contains(item.message.id)
+            } else if item.message.flags.contains(.Incoming) {
+"""
+)
+replace(
+    """                Queue.mainQueue().after(self.isStarGift ? 0.1 : 1.0) {
+                    item.controllerInteraction.animateDiceSuccess(false, true)
+                }
+""",
+    """                let useSnow = self.isStarGift && item.message.effectivelyIncoming(item.context.account.peerId)
+                Queue.mainQueue().after(self.isStarGift ? 0.1 : 1.0) {
+                    if useSnow {
+                        guard !UIAccessibility.isReduceMotionEnabled,
+                              let view = item.controllerInteraction.chatControllerNode()?.view,
+                              view.window != nil, view.bounds.width >= 1.0, view.bounds.height >= 1.0 else {
+                            return
+                        }
+                        let effect = ConfettiView(frame: view.bounds, snow: true)
+                        effect.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                        view.addSubview(effect)
+                    } else {
+                        item.controllerInteraction.animateDiceSuccess(false, true)
+                    }
+                }
+"""
+)
 replace("import TelegramPresentationData\n", "import TelegramPresentationData\nimport PresentationDataUtils\n")
 build = source.parent.parent / "BUILD"
 build_text = build.read_text(encoding="utf-8")
 dependency = '        "//submodules/TelegramPresentationData",\n'
 assert build_text.count(dependency) == 1
 build.write_text(
-    build_text.replace(dependency, dependency + '        "//submodules/PresentationDataUtils",\n', 1),
+    build_text.replace(
+        dependency,
+        dependency + '        "//submodules/PresentationDataUtils",\n        "//submodules/ConfettiEffect",\n',
+        1
+    ),
     encoding="utf-8", newline="\n"
 )
 gift_ids = re.findall(r'(\d+): "GlassgramHoliday(\d+)"', text)
 assert len(gift_ids) == 11 and [int(index) for _, index in gift_ids] == list(range(1, 12))
 source.write_text(text, encoding="utf-8", newline="\n")
+source = checkout / "submodules/ConfettiEffect/Sources/ConfettiView.swift"
+text = source.read_text(encoding="utf-8")
+replace(
+    "    public init(frame: CGRect, customImage: UIImage? = nil) {\n",
+    "    public init(frame: CGRect, customImage: UIImage? = nil, snow: Bool = false) {\n"
+)
+replace(
+    "        if let customImage {\n",
+    """        if snow {
+            let flakeSize = CGSize(width: 14.0, height: 14.0)
+            if let image = generateImage(flakeSize, opaque: false, rotatedContext: { size, context in
+                context.clear(CGRect(origin: .zero, size: size))
+                let center = CGPoint(x: size.width / 2.0, y: size.height / 2.0)
+                let path = CGMutablePath()
+                for arm in 0 ..< 6 {
+                    let angle = CGFloat(arm) * CGFloat.pi / 3.0
+                    func point(_ distance: CGFloat, _ side: CGFloat = 0.0) -> CGPoint {
+                        return CGPoint(
+                            x: center.x + cos(angle) * distance - sin(angle) * side,
+                            y: center.y + sin(angle) * distance + cos(angle) * side
+                        )
+                    }
+                    path.move(to: center)
+                    path.addLine(to: point(5.5))
+                    path.move(to: point(4.5, -1.6))
+                    path.addLine(to: point(3.0))
+                    path.addLine(to: point(4.5, 1.6))
+                }
+                context.setLineCap(.round)
+                context.setLineJoin(.round)
+                context.addPath(path)
+                context.setStrokeColor(UIColor(rgb: 0x81b7da).cgColor)
+                context.setLineWidth(2.0)
+                context.strokePath()
+                context.addPath(path)
+                context.setStrokeColor(UIColor.white.cgColor)
+                context.setLineWidth(1.0)
+                context.strokePath()
+            })?.cgImage {
+                images.append((image, flakeSize))
+            }
+            for color in [UIColor.white, UIColor(rgb: 0xcbebff), UIColor(rgb: 0xa2cde9)] {
+                if let image = generateFilledCircleImage(diameter: 4.0, color: color)?.cgImage {
+                    images.append((image, CGSize(width: 4.0, height: 4.0)))
+                }
+            }
+        } else if let customImage {
+"""
+)
+replace(
+    "        let imageCount = images.count\n",
+    "        let imageCount = images.count\n        guard imageCount > 0 else { return }\n"
+)
+source.write_text(text, encoding="utf-8", newline="\n")
+
 resources = checkout / "Telegram/Telegram-iOS/Resources"
 resources.mkdir(parents=True, exist_ok=True)
 for index in range(1, 12):

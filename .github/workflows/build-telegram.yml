@@ -1115,7 +1115,7 @@ jobs:
 
           """
           emoji_helper = """    private func glassgramScenarioEmojiText(_ input: String) -> (text: String, entities: [MessageTextEntity]) {
-                  guard let pattern = try? NSRegularExpression(pattern: #"\\[\\[SantaEmoji:([^:\\[\\]\\r\\n]+):([0-9]{1,19})\\]\\]"#) else {
+                  guard let pattern = try? NSRegularExpression(pattern: #"\\[\\[([A-Za-z0-9_]+):([^:\\[\\]\\r\\n]+):([0-9]{1,19})\\]\\]"#) else {
                       return (input, [])
                   }
                   let original = input as NSString
@@ -1123,14 +1123,16 @@ jobs:
                   var entities: [MessageTextEntity] = []
                   var offset = 0
                   for match in pattern.matches(in: input, range: NSRange(location: 0, length: original.length)) {
-                      guard let fileId = Int64(original.substring(with: match.range(at: 2))), fileId > 0 else {
+                      guard let fileId = Int64(original.substring(with: match.range(at: 3))), fileId > 0,
+                            glassgramEmojiPacks.contains(original.substring(with: match.range(at: 1))) else {
                           continue
                       }
                       text += original.substring(with: NSRange(location: offset, length: match.range.location - offset))
-                      let fallback = original.substring(with: match.range(at: 1))
+                      let pack = original.substring(with: match.range(at: 1))
+                      let fallback = original.substring(with: match.range(at: 2))
                       let start = text.utf16.count
                       text += fallback
-                      entities.append(MessageTextEntity(range: start ..< text.utf16.count, type: .CustomEmoji(stickerPack: .name("SantaEmoji"), fileId: fileId)))
+                      entities.append(MessageTextEntity(range: start ..< text.utf16.count, type: .CustomEmoji(stickerPack: .name(pack), fileId: fileId)))
                       offset = NSMaxRange(match.range)
                   }
                   text += original.substring(from: offset)
@@ -1177,18 +1179,32 @@ jobs:
           ).decode('utf-8')
           props += "    private var glassgramIncomingTyping = false\n"
           scenario_emoji_helpers = r"""
+          let glassgramEmojiPacks = [
+              "SantaEmoji",
+              "RestrictedEmoji",
+              "saulthisiaiworl_by_fStikBot",
+              "red_22_11_2023",
+              "cherney_anime",
+              "Chernye666",
+              "Jjsk_by_rrzbot",
+              "prettystitch",
+              "TomatoHORROR",
+              "OmNomNibbleNom",
+          ]
+
           private let glassgramEmojiMarker = NSAttributedString.Key("GlassgramScenarioEmoji")
 
           private func glassgramEditorText(_ stored: String) -> NSAttributedString {
               let output = NSMutableAttributedString(string: stored)
-              guard let pattern = try? NSRegularExpression(pattern: #"\[\[SantaEmoji:([^:\[\]\r\n]+):([0-9]{1,19})\]\]"#) else { return output }
+              guard let pattern = try? NSRegularExpression(pattern: #"\[\[([A-Za-z0-9_]+):([^:\[\]\r\n]+):([0-9]{1,19})\]\]"#) else { return output }
               let source = stored as NSString
               for match in pattern.matches(in: stored, range: NSRange(location: 0, length: source.length)).reversed() {
-                  guard let id = Int64(source.substring(with: match.range(at: 2))), id > 0 else { continue }
-                  let emoji = source.substring(with: match.range(at: 1))
+                  let pack = source.substring(with: match.range(at: 1))
+                  guard glassgramEmojiPacks.contains(pack), let id = Int64(source.substring(with: match.range(at: 3))), id > 0 else { continue }
+                  let emoji = source.substring(with: match.range(at: 2))
                   output.replaceCharacters(in: match.range, with: NSAttributedString(
                       string: emoji,
-                      attributes: [glassgramEmojiMarker: "\(id)/\(UUID().uuidString)"]
+                      attributes: [glassgramEmojiMarker: "\(pack)/\(id)/\(UUID().uuidString)"]
                   ))
               }
               return output
@@ -1199,8 +1215,11 @@ jobs:
               let output = NSMutableString(string: text.string)
               let original = text.string as NSString
               text.enumerateAttribute(glassgramEmojiMarker, in: NSRange(location: 0, length: text.length), options: .reverse) { value, range, _ in
-                  if let marker = value as? String, let id = marker.split(separator: "/").first {
-                      output.replaceCharacters(in: range, with: "[[SantaEmoji:\(original.substring(with: range)):\(id)]]")
+                  if let marker = value as? String {
+                      let parts = marker.split(separator: "/")
+                      guard parts.count == 3 else { return }
+                      let pack = parts[0], id = parts[1]
+                      output.replaceCharacters(in: range, with: "[[\(pack):\(original.substring(with: range)):\(id)]]")
                   }
               }
               return output as String
@@ -1208,15 +1227,17 @@ jobs:
 
 
 
-          private final class GlassgramSantaEmojiInputView: UIInputView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+          private final class GlassgramEmojiPackInputView: UIInputView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
               private let context: AccountContext
-              private let choose: (TelegramMediaFile) -> Void
+              private let choose: (String, TelegramMediaFile) -> Void
               private let grid: UICollectionView
               private let notice = UILabel()
+              private let packButton = UIButton(type: .system)
+              private var selectedPack = "SantaEmoji"
               private var files: [TelegramMediaFile] = []
               private var disposable: Disposable?
 
-              init(context: AccountContext, choose: @escaping (TelegramMediaFile) -> Void) {
+              init(context: AccountContext, choose: @escaping (String, TelegramMediaFile) -> Void) {
                   self.context = context
                   self.choose = choose
                   let layout = UICollectionViewFlowLayout()
@@ -1226,26 +1247,45 @@ jobs:
                   self.grid = UICollectionView(frame: .zero, collectionViewLayout: layout)
                   super.init(frame: CGRect(x: 0, y: 0, width: 0, height: 276), inputViewStyle: .keyboard)
                   self.grid.backgroundColor = .clear
-                  self.grid.register(GlassgramSantaEmojiCell.self, forCellWithReuseIdentifier: "emoji")
+                  self.grid.register(GlassgramEmojiPackCell.self, forCellWithReuseIdentifier: "emoji")
                   self.grid.dataSource = self
                   self.grid.delegate = self
-                  self.notice.text = "Загружаю SantaEmoji…"
                   self.notice.textAlignment = .center
                   self.notice.textColor = .label
                   self.notice.numberOfLines = 0
                   self.addSubview(self.grid)
                   self.addSubview(self.notice)
-                  self.disposable = (context.engine.stickers.loadedStickerPack(reference: .name("SantaEmoji"), forceActualized: false)
+                  self.addSubview(self.packButton)
+                  self.packButton.showsMenuAsPrimaryAction = true
+                  self.loadPack(self.selectedPack)
+              }
+
+              private func loadPack(_ pack: String) {
+                  self.disposable?.dispose()
+                  self.selectedPack = pack
+                  self.files = []
+                  self.grid.reloadData()
+                  self.grid.setContentOffset(.zero, animated: false)
+                  self.notice.isHidden = false
+                  self.notice.text = "Загружаю \(pack)…"
+                  self.packButton.setTitle(pack + " ▾", for: .normal)
+                  self.packButton.menu = UIMenu(title: "Наборы эмодзи", children: glassgramEmojiPacks.map { name in
+                      UIAction(title: name, state: name == pack ? .on : .off) { [weak self] _ in
+                          self?.loadPack(name)
+                      }
+                  })
+                  self.disposable = (self.context.engine.stickers.loadedStickerPack(reference: .name(pack), forceActualized: false)
                   |> deliverOnMainQueue).start(next: { [weak self] result in
-                      guard let self else { return }
+                      guard let self, self.selectedPack == pack else { return }
                       switch result {
-                      case let .result(_, items, _):
+                      case let .result(info, items, _):
+                          self.packButton.setTitle(info.title + " ▾", for: .normal)
                           self.files = items.map { $0.file._parse() }
                           self.notice.isHidden = !self.files.isEmpty
-                          self.notice.text = self.files.isEmpty ? "В SantaEmoji нет эмодзи" : nil
+                          self.notice.text = self.files.isEmpty ? "В наборе нет эмодзи" : nil
                           self.grid.reloadData()
                       case .none:
-                          self.notice.text = "Не удалось загрузить SantaEmoji"
+                          self.notice.text = "Не удалось загрузить \(pack)"
                       case .fetching:
                           break
                       }
@@ -1262,7 +1302,9 @@ jobs:
 
               override func layoutSubviews() {
                   super.layoutSubviews()
-                  self.grid.frame = self.bounds.inset(by: self.safeAreaInsets)
+                  let area = self.bounds.inset(by: self.safeAreaInsets)
+                  self.packButton.frame = CGRect(x: area.minX, y: area.minY, width: area.width, height: 36)
+                  self.grid.frame = CGRect(x: area.minX, y: area.minY + 36, width: area.width, height: max(0, area.height - 36))
                   self.notice.frame = self.grid.frame.insetBy(dx: 20, dy: 8)
               }
 
@@ -1275,17 +1317,17 @@ jobs:
               }
 
               func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-                  let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "emoji", for: indexPath) as! GlassgramSantaEmojiCell
+                  let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "emoji", for: indexPath) as! GlassgramEmojiPackCell
                   cell.setFile(self.files[indexPath.item], context: self.context)
                   return cell
               }
 
               func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-                  self.choose(self.files[indexPath.item])
+                  self.choose(self.selectedPack, self.files[indexPath.item])
               }
           }
 
-          private final class GlassgramSantaEmojiCell: UICollectionViewCell {
+          private final class GlassgramEmojiPackCell: UICollectionViewCell {
               private var animation: InlineStickerItemLayer?
               private let fallback = UILabel()
 
@@ -1335,15 +1377,15 @@ jobs:
                   let button = UIButton(type: .system)
                   button.frame = CGRect(x: 0, y: 0, width: 36, height: 32)
                   button.setImage(UIImage(systemName: "face.smiling"), for: .normal)
-                  button.accessibilityLabel = "Выбрать эмодзи SantaEmoji"
+                  button.accessibilityLabel = "Выбрать набор эмодзи"
                   button.addAction(UIAction { [weak self, weak field, weak button] _ in
                       guard let self, let field, let button else { return }
-                      if field.inputView is GlassgramSantaEmojiInputView {
+                      if field.inputView is GlassgramEmojiPackInputView {
                           field.inputView = nil
                           button.setImage(UIImage(systemName: "face.smiling"), for: .normal)
-                          button.accessibilityLabel = "Выбрать эмодзи SantaEmoji"
+                          button.accessibilityLabel = "Выбрать набор эмодзи"
                       } else {
-                          field.inputView = GlassgramSantaEmojiInputView(context: self.context) { [weak field] file in
+                          field.inputView = GlassgramEmojiPackInputView(context: self.context) { [weak field] pack, file in
                               guard let field, file.fileId.id > 0 else { return }
                               let alt = TelegramMediaFile.Accessor(file).customEmojiAlt ?? ""
                               let emoji = alt.isEmpty || alt.rangeOfCharacter(from: CharacterSet(charactersIn: ":[]").union(.newlines)) != nil ? "🎅" : alt
@@ -1356,7 +1398,7 @@ jobs:
                               let value = NSMutableAttributedString(attributedString: old)
                               value.replaceCharacters(in: safeRange, with: NSAttributedString(
                                   string: emoji,
-                                  attributes: [glassgramEmojiMarker: "\(file.fileId.id)/\(UUID().uuidString)"]
+                                  attributes: [glassgramEmojiMarker: "\(pack)/\(file.fileId.id)/\(UUID().uuidString)"]
                               ))
                               field.attributedText = value
                               if let caret = field.position(from: field.beginningOfDocument, offset: position + emoji.utf16.count) {

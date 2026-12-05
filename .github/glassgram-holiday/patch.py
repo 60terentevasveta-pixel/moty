@@ -261,7 +261,7 @@ start = text.index("            var items = self.isSettings ? settingsItems(")
 end = text.index("\n", start)
 profile_entry = """
             if self.isMyProfile && self.peerId == self.context.account.peerId {
-                let collectionItem = PeerInfoScreenActionItem(id: "glassgramLocalGifts", text: "Локальная коллекция") { [weak self] in
+                let collectionItem = PeerInfoScreenActionItem(id: "glassgramLocalGifts", text: "Добавить подарки по ссылке") { [weak self] in
                     guard let self, let controller = self.controller else { return }
                     let collection = GlassgramLocalGiftCollectionController(context: self.context)
                     let navigation = UINavigationController(rootViewController: collection)
@@ -277,3 +277,114 @@ source.write_text(text, encoding="utf-8", newline="\n")
     (assets / "local-profile-gifts.swift").read_text(encoding="utf-8-sig"),
     encoding="utf-8", newline="\n"
 )
+
+
+source = profile_sources / "PeerInfoData.swift"
+text = source.read_text(encoding="utf-8")
+replace(
+    """                    if availablePanes != nil, profileGiftsContext != nil, let cachedData = peerView.cachedData as? CachedUserData {
+                        if let starGiftsCount = cachedData.starGiftsCount, starGiftsCount > 0 {
+                            availablePanes?.insert(.gifts, at: 1)
+                        }
+                    }
+""",
+    """                    if profileGiftsContext != nil, availablePanes?.contains(.gifts) == false {
+                        availablePanes?.insert(.gifts, at: 1)
+                    }
+"""
+)
+source.write_text(text, encoding="utf-8", newline="\n")
+
+source = checkout / "submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift"
+text = source.read_text(encoding="utf-8")
+replace(
+    "        super.init(frame: .zero)\n",
+    """        super.init(frame: .zero)
+        if peerId == context.account.peerId, !canSelect {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(self.glassgramRefreshGiftGrid),
+                name: Notification.Name("GlassgramLocalGiftCollectionChanged"), object: nil
+            )
+        }
+"""
+)
+replace(
+    """    deinit {
+        self.dataDisposable?.dispose()
+    }
+""",
+    """    deinit {
+        self.dataDisposable?.dispose()
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func glassgramRefreshGiftGrid() {
+        self.onContentUpdated()
+    }
+
+    private func glassgramLocalProfileGifts() -> [ProfileGiftsContext.State.StarGift] {
+        guard self.peerId == self.context.account.peerId,
+              !self.canSelect, !self.isCollection, !self.isReordering,
+              self.profileGifts.currentState?.filter == .All,
+              let data = UserDefaults.standard.data(forKey: "glassgram.localGiftCollection.\\(self.context.account.peerId.toInt64())"),
+              let entries = try? JSONDecoder().decode([StarGift.UniqueGift].self, from: data) else {
+            return []
+        }
+        return entries.map { gift in
+            ProfileGiftsContext.State.StarGift(
+                gift: .unique(gift), reference: nil, fromPeer: nil, date: 0,
+                text: nil, entities: nil, nameHidden: false, savedToProfile: true,
+                pinnedToTop: false, convertStars: nil, canUpgrade: false, canExportDate: nil,
+                upgradeStars: nil, transferStars: nil, canTransferDate: nil, canResaleDate: nil,
+                collectionIds: nil, prepaidUpgradeHash: nil, upgradeSeparate: false,
+                dropOriginalDetailsStars: nil, number: gift.number, isRefunded: false, canCraftAt: nil
+            )
+        }
+    }
+"""
+)
+replace(
+    """        guard let starsProducts = self.starsProducts, let params = self.currentParams else {
+            return 0.0
+        }
+""",
+    """        guard let serverGifts = self.starsProducts, let params = self.currentParams else {
+            return 0.0
+        }
+        let starsProducts = serverGifts + self.glassgramLocalProfileGifts()
+"""
+)
+replace(
+    """        for product in starsProducts {
+            var isVisible = false
+""",
+    """        for product in starsProducts {
+            let isLocalGift = Int(index) >= serverGifts.count
+            var isVisible = false
+"""
+)
+replace(
+    '                let stableId = product.reference?.stringValue ?? "\\(index)"\n',
+    '                let stableId = isLocalGift ? "glassgram-local" : (product.reference?.stringValue ?? "\\(index)")\n'
+)
+replace(
+    """                                if self.canSelect {
+                                    if self.selectedItemIds.contains(itemReferenceId) {
+""",
+    """                                if isLocalGift {
+                                    if case let .unique(gift) = product.gift {
+                                        let alert = UIAlertController(
+                                            title: "\\(gift.title) #\\(gift.number)", message: "Локальный подарок",
+                                            preferredStyle: .alert
+                                        )
+                                        alert.addAction(UIAlertAction(title: "ОК", style: .default))
+                                        self.parentController?.present(alert, animated: true)
+                                    }
+                                    return
+                                }
+                                if self.canSelect {
+                                    if self.selectedItemIds.contains(itemReferenceId) {
+"""
+)
+replace("contextAction: self.isReordering || self.canSelect ? nil", "contextAction: isLocalGift || self.isReordering || self.canSelect ? nil")
+source.write_text(text, encoding="utf-8", newline="\n")

@@ -101,6 +101,7 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
             self.gifts = updated
             self.refreshEmptyState()
             self.tableView.reloadData()
+            NotificationCenter.default.post(name: Notification.Name("GlassgramLocalGiftCollectionChanged"), object: nil)
         }, error: { [weak self] _ in
             self?.addButton.isEnabled = true
             self?.showNotice("Не удалось загрузить подарок. Проверь ссылку и подключение.")

@@ -261,7 +261,7 @@ start = text.index("            var items = self.isSettings ? settingsItems(")
 end = text.index("\n", start)
 profile_entry = """
             if self.isMyProfile && self.peerId == self.context.account.peerId {
-                let collectionItem = PeerInfoScreenActionItem(id: "glassgramLocalGifts", text: "Добавить подарки по ссылке") { [weak self] in
+                let collectionItem = PeerInfoScreenActionItem(id: "glassgramLocalGifts", text: "Добавить или скрафтить подарки") { [weak self] in
                     guard let self, let controller = self.controller else { return }
                     let collection = GlassgramLocalGiftCollectionController(context: self.context)
                     let navigation = UINavigationController(rootViewController: collection)

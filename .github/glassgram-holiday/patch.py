@@ -388,3 +388,20 @@ replace(
 )
 replace("contextAction: self.isReordering || self.canSelect ? nil", "contextAction: isLocalGift || self.isReordering || self.canSelect ? nil")
 source.write_text(text, encoding="utf-8", newline="\n")
+
+
+profile_build = profile_sources.parent / "BUILD"
+build_text = profile_build.read_text(encoding="utf-8")
+craft_dependency = '        "//submodules/TelegramUI/Components/Gifts/GiftCraftScreen",\n'
+assert craft_dependency not in build_text
+existing_dependency = '        "//submodules/ConfettiEffect",\n'
+assert build_text.count(existing_dependency) == 1
+profile_build.write_text(
+    build_text.replace(existing_dependency, existing_dependency + craft_dependency, 1),
+    encoding="utf-8", newline="\n"
+)
+craft_sources = checkout / "submodules/TelegramUI/Components/Gifts/GiftCraftScreen/Sources"
+(craft_sources / "GlassgramCraftCubeView.swift").write_text(
+    (assets / "local-craft-cube.swift").read_text(encoding="utf-8-sig"),
+    encoding="utf-8", newline="\n"
+)

@@ -1,6 +1,7 @@
 import UIKit
 import AccountContext
 import EmojiTextAttachmentView
+import GiftCraftScreen
 import SwiftSignalKit
 import TelegramCore
 import TextFormat
@@ -109,7 +110,7 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
 
     private func refreshCraftControls() {
         self.addButton.isEnabled = !self.isCrafting
-        self.craftButton.isEnabled = self.selectedSlugs.count >= 2 && !self.isCrafting
+        self.craftButton.isEnabled = !self.selectedSlugs.isEmpty && !self.isCrafting
         self.craftButton.title = self.selectedSlugs.isEmpty ? "Крафт" : "Крафт (\(self.selectedSlugs.count))"
     }
 
@@ -127,9 +128,9 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
 
     @objc private func confirmCraft() {
         let inputs = self.gifts.filter { self.selectedSlugs.contains($0.slug) }
-        guard !self.isCrafting, (2...4).contains(inputs.count) else { return }
+        guard !self.isCrafting, (1...4).contains(inputs.count), inputs.allSatisfy({ ($0.craftChancePermille ?? 0) > 0 }) else { return }
         let alert = UIAlertController(
-            title: "Локальный крафт", message: "Выбранные карточки в Glassgram заменит одна случайная модель из их коллекций.",
+            title: "Локальный крафт", message: "Выбранные карточки в Glassgram заменит одна случайная модель, которая доступна через крафт этой коллекции.",
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
@@ -157,7 +158,7 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
             self.showNotice("Подходящие модели не найдены. Подарки остались в профиле.")
             return
         }
-        let catalog = ResaleGiftsContext(account: self.context.account, giftId: collection, forCrafting: false)
+        let catalog = ResaleGiftsContext(account: self.context.account, giftId: collection, forCrafting: true)
         self.craftCatalog = catalog
         self.lookup.set((catalog.state
         |> filter { state in
@@ -171,7 +172,11 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
             let usedModels = Set(inputs.filter { $0.giftId == collection }.compactMap { self.modelName($0) })
             let candidates = state.gifts.compactMap { entry -> StarGift.UniqueGift? in
                 guard case let .unique(gift) = entry, !occupied.contains(gift.slug.lowercased()),
-                      let model = self.modelName(gift), !usedModels.contains(model) else { return nil }
+                      let model = self.modelName(gift), !usedModels.contains(model),
+                      gift.attributes.contains(where: {
+                          if case let .model(_, _, _, crafted) = $0 { return crafted }
+                          return false
+                      }) else { return nil }
                 return gift
             }
             guard let result = candidates.randomElement() else {
@@ -219,7 +224,28 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
         let done = UIButton(type: .system)
         done.setTitle("Готово", for: .normal)
         done.addAction(UIAction { [weak reveal] _ in reveal?.dismiss(animated: true) }, for: .touchUpInside)
-        let stack = UIStackView(arrangedSubviews: [card, done])
+        let stickers = inputs.map { gift -> UIView in
+            let view = UIView(frame: CGRect(x: 0, y: 0, width: 76, height: 76))
+            if let file = gift.attributes.compactMap({ attribute -> TelegramMediaFile? in
+                if case let .model(_, file, _, _) = attribute { return file }
+                return nil
+            }).first {
+                let layer = InlineStickerItemLayer(
+                    context: self.context, userLocation: .other, attemptSynchronousLoad: true,
+                    emoji: ChatTextInputTextCustomEmojiAttribute(interactivelySelectedFromPackId: nil, fileId: file.fileId.id, file: file),
+                    file: file, cache: self.context.animationCache, renderer: self.context.animationRenderer,
+                    placeholderColor: .clear, pointSize: CGSize(width: 76, height: 76)
+                )
+                layer.frame = view.bounds
+                view.layer.addSublayer(layer)
+                layer.isVisibleForAnimations = true
+            }
+            return view
+        }
+        let cube = GlassgramCraftCubeView(gifts: stickers)
+        card.isHidden = true
+        done.isHidden = true
+        let stack = UIStackView(arrangedSubviews: [cube, card, done])
         stack.axis = .vertical
         stack.spacing = 20
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -228,7 +254,8 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
             stack.leadingAnchor.constraint(equalTo: reveal.view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
             stack.trailingAnchor.constraint(equalTo: reveal.view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
             stack.centerYAnchor.constraint(equalTo: reveal.view.safeAreaLayoutGuide.centerYAnchor),
-            card.heightAnchor.constraint(equalToConstant: 92)
+            card.heightAnchor.constraint(equalToConstant: 92),
+            cube.heightAnchor.constraint(equalToConstant: 245)
         ])
         if let sheet = reveal.sheetPresentationController {
             sheet.detents = [.medium()]
@@ -237,9 +264,14 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
         card.alpha = 0
         card.transform = UIAccessibility.isReduceMotionEnabled ? .identity : CGAffineTransform(scaleX: 0.65, y: 0.65)
         self.present(reveal, animated: true) {
-            UIView.animate(withDuration: 0.45, delay: 0, usingSpringWithDamping: 0.7, initialSpringVelocity: 0, options: []) {
-                card.alpha = 1
-                card.transform = .identity
+            cube.play {
+                cube.isHidden = true
+                card.isHidden = false
+                done.isHidden = false
+                UIView.animate(withDuration: 0.4) {
+                    card.alpha = 1
+                    card.transform = .identity
+                }
             }
         }
     }
@@ -260,13 +292,23 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
         let gift = self.gifts[indexPath.row]
         cell.configure(gift: gift, context: self.context)
         cell.accessoryType = self.selectedSlugs.contains(gift.slug) ? .checkmark : .none
+        cell.contentView.alpha = (gift.craftChancePermille ?? 0) > 0 ? 1 : 0.5
         return cell
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: false)
         guard !self.isCrafting, self.addButton.isEnabled else { return }
-        let slug = self.gifts[indexPath.row].slug
+        let gift = self.gifts[indexPath.row]
+        guard (gift.craftChancePermille ?? 0) > 0 else {
+            self.showNotice("Telegram не указывает для этого подарка возможность крафта.")
+            return
+        }
+        if let first = self.gifts.first(where: { self.selectedSlugs.contains($0.slug) }), first.giftId != gift.giftId {
+            self.showNotice("Для одного крафта выбери подарки из одной коллекции.")
+            return
+        }
+        let slug = gift.slug
         if self.selectedSlugs.contains(slug) {
             self.selectedSlugs.remove(slug)
         } else if self.selectedSlugs.count < 4 {

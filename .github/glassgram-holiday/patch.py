@@ -250,3 +250,30 @@ assert anchor in text[start:]
 insert_at = text.index(anchor, start) + len(anchor)
 text = text[:insert_at] + intercept + text[insert_at:]
 source.write_text(text, encoding="utf-8", newline="\n")
+
+
+profile_sources = checkout / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources"
+source = profile_sources / "PeerInfoScreen.swift"
+text = source.read_text(encoding="utf-8")
+start = "            let items = self.isSettings ? settingsItems("
+replace(start, start.replace("let items", "var items"))
+start = text.index("            var items = self.isSettings ? settingsItems(")
+end = text.index("\n", start)
+profile_entry = """
+            if self.isMyProfile && self.peerId == self.context.account.peerId {
+                let collectionItem = PeerInfoScreenActionItem(id: "glassgramLocalGifts", text: "Локальная коллекция") { [weak self] in
+                    guard let self, let controller = self.controller else { return }
+                    let collection = GlassgramLocalGiftCollectionController(context: self.context)
+                    let navigation = UINavigationController(rootViewController: collection)
+                    navigation.modalPresentationStyle = .pageSheet
+                    controller.present(navigation, animated: true)
+                }
+                items.insert((AnyHashable("glassgramLocalGifts"), [collectionItem]), at: 0)
+            }
+"""
+text = text[:end + 1] + profile_entry + text[end + 1:]
+source.write_text(text, encoding="utf-8", newline="\n")
+(profile_sources / "GlassgramLocalGiftCollectionController.swift").write_text(
+    (assets / "local-profile-gifts.swift").read_text(encoding="utf-8-sig"),
+    encoding="utf-8", newline="\n"
+)

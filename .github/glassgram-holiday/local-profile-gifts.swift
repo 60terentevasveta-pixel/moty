@@ -1,0 +1,179 @@
+import UIKit
+import AccountContext
+import EmojiTextAttachmentView
+import SwiftSignalKit
+import TelegramCore
+import TextFormat
+
+final class GlassgramLocalGiftCollectionController: UITableViewController {
+    private let context: AccountContext
+    private let storageKey: String
+    private var gifts: [StarGift.UniqueGift]
+    private let lookup = MetaDisposable()
+    private lazy var addButton = UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(addGift))
+
+    init(context: AccountContext) {
+        self.context = context
+        let storageKey = "glassgram.localGiftCollection.\(context.account.peerId.toInt64())"
+        self.storageKey = storageKey
+        if let data = UserDefaults.standard.data(forKey: storageKey) {
+            self.gifts = (try? JSONDecoder().decode([StarGift.UniqueGift].self, from: data)) ?? []
+        } else {
+            self.gifts = []
+        }
+        super.init(style: .insetGrouped)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit { self.lookup.dispose() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        self.title = "Локальная коллекция"
+        self.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(close))
+        self.navigationItem.rightBarButtonItem = self.addButton
+        self.tableView.register(GlassgramLocalGiftCell.self, forCellReuseIdentifier: "gift")
+        self.tableView.rowHeight = 78
+        self.tableView.tableFooterView = UIView()
+        self.refreshEmptyState()
+    }
+
+    private func refreshEmptyState() {
+        if self.gifts.isEmpty {
+            let label = UILabel()
+            label.text = "Нажми «+» и вставь ссылку t.me/nft/…"
+            label.textAlignment = .center
+            label.numberOfLines = 0
+            label.textColor = .secondaryLabel
+            self.tableView.backgroundView = label
+        } else {
+            self.tableView.backgroundView = nil
+        }
+    }
+
+    @objc private func close() {
+        self.dismiss(animated: true)
+    }
+
+    @objc private func addGift() {
+        let prompt = UIAlertController(title: "Добавить подарок", message: "Вставь ссылку на существующий коллекционный подарок.", preferredStyle: .alert)
+        prompt.addTextField { field in
+            field.placeholder = "https://t.me/nft/…"
+            field.keyboardType = .URL
+            field.autocorrectionType = .no
+            field.autocapitalizationType = .none
+        }
+        prompt.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+        prompt.addAction(UIAlertAction(title: "Добавить", style: .default) { [weak self, weak prompt] _ in
+            let input = prompt?.textFields?.first?.text ?? ""
+            DispatchQueue.main.async { self?.resolveGift(input) }
+        })
+        self.present(prompt, animated: true)
+    }
+
+    private func resolveGift(_ input: String) {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let url = URLComponents(string: text.contains("://") ? text : "https://" + text)
+        let path = url?.path.split(separator: "/") ?? []
+        guard let host = url?.host?.lowercased(), ["t.me", "telegram.me", "www.t.me"].contains(host),
+              path.count == 2, path[0].lowercased() == "nft" else {
+            self.showNotice("Нужна ссылка вида t.me/nft/Название-123.")
+            return
+        }
+        let slug = String(path[1])
+        guard !self.gifts.contains(where: { $0.slug.caseInsensitiveCompare(slug) == .orderedSame }) else {
+            self.showNotice("Этот подарок уже в коллекции.")
+            return
+        }
+        self.addButton.isEnabled = false
+        self.lookup.set((self.context.engine.payments.getUniqueStarGift(slug: slug)
+        |> deliverOnMainQueue).start(next: { [weak self] gift in
+            guard let self else { return }
+            self.addButton.isEnabled = true
+            guard !self.gifts.contains(where: { $0.slug.caseInsensitiveCompare(gift.slug) == .orderedSame }) else { return }
+            let updated = [gift] + self.gifts
+            guard let data = try? JSONEncoder().encode(updated) else {
+                self.showNotice("Не удалось сохранить подарок.")
+                return
+            }
+            UserDefaults.standard.set(data, forKey: self.storageKey)
+            self.gifts = updated
+            self.refreshEmptyState()
+            self.tableView.reloadData()
+        }, error: { [weak self] _ in
+            self?.addButton.isEnabled = true
+            self?.showNotice("Не удалось загрузить подарок. Проверь ссылку и подключение.")
+        }))
+    }
+
+    private func showNotice(_ text: String) {
+        let alert = UIAlertController(title: "Локальная коллекция", message: text, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "ОК", style: .default))
+        self.present(alert, animated: true)
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        return self.gifts.count
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "gift", for: indexPath) as! GlassgramLocalGiftCell
+        cell.configure(gift: self.gifts[indexPath.row], context: self.context)
+        return cell
+    }
+}
+
+private final class GlassgramLocalGiftCell: UITableViewCell {
+    private var model: InlineStickerItemLayer?
+    private let portrait = UIView()
+    private let name = UILabel()
+    private let details = UILabel()
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        self.selectionStyle = .none
+        self.name.font = .preferredFont(forTextStyle: .headline)
+        self.details.font = .preferredFont(forTextStyle: .subheadline)
+        self.details.textColor = .secondaryLabel
+        let labels = UIStackView(arrangedSubviews: [self.name, self.details])
+        labels.axis = .vertical
+        labels.spacing = 4
+        let row = UIStackView(arrangedSubviews: [self.portrait, labels])
+        row.alignment = .center
+        row.spacing = 12
+        self.contentView.addSubview(row)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: self.contentView.layoutMarginsGuide.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: self.contentView.layoutMarginsGuide.trailingAnchor),
+            row.centerYAnchor.constraint(equalTo: self.contentView.centerYAnchor),
+            self.portrait.widthAnchor.constraint(equalToConstant: 56),
+            self.portrait.heightAnchor.constraint(equalToConstant: 56)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(gift: StarGift.UniqueGift, context: AccountContext) {
+        self.name.text = "\(gift.title) #\(gift.number)"
+        self.details.text = nil
+        self.model?.removeFromSuperlayer()
+        self.model = nil
+        for attribute in gift.attributes {
+            guard case let .model(name, file, _, _) = attribute else { continue }
+            self.details.text = name
+            let layer = InlineStickerItemLayer(
+                context: context, userLocation: .other, attemptSynchronousLoad: true,
+                emoji: ChatTextInputTextCustomEmojiAttribute(interactivelySelectedFromPackId: nil, fileId: file.fileId.id, file: file),
+                file: file, cache: context.animationCache, renderer: context.animationRenderer,
+                placeholderColor: .clear, pointSize: CGSize(width: 56, height: 56)
+            )
+            layer.frame = CGRect(x: 0, y: 0, width: 56, height: 56)
+            self.portrait.layer.addSublayer(layer)
+            layer.isVisibleForAnimations = true
+            self.model = layer
+            break
+        }
+    }
+}

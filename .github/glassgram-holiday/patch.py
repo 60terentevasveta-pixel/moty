@@ -301,13 +301,6 @@ replace(
     "        super.init(frame: .zero)\n",
     """        super.init(frame: .zero)
         if peerId == context.account.peerId, !canSelect {
-            self.addSubview(self.glassgramCraftBar)
-            self.glassgramCraftBar.addArrangedSubview(self.glassgramCraftToggle)
-            self.glassgramCraftBar.addArrangedSubview(self.glassgramCraftStart)
-            self.glassgramCraftBar.spacing = 12
-            self.glassgramCraftBar.distribution = .fillEqually
-            self.glassgramCraftToggle.addTarget(self, action: #selector(self.glassgramToggleCraftSelection), for: .touchUpInside)
-            self.glassgramCraftStart.addTarget(self, action: #selector(self.glassgramCraftSelectedGifts), for: .touchUpInside)
             NotificationCenter.default.addObserver(
                 self, selector: #selector(self.glassgramRefreshGiftGrid),
                 name: Notification.Name("GlassgramLocalGiftCollectionChanged"), object: nil
@@ -323,69 +316,6 @@ replace(
     """    deinit {
         self.dataDisposable?.dispose()
         NotificationCenter.default.removeObserver(self)
-    }
-
-    private let glassgramCraftBar = UIStackView()
-    private let glassgramCraftToggle = UIButton(type: .system)
-    private let glassgramCraftStart = UIButton(type: .system)
-    private var glassgramSelectingCraft = false
-    private var glassgramSelectedSlugs = Set<String>()
-
-    @objc private func glassgramToggleCraftSelection() {
-        self.glassgramSelectingCraft.toggle()
-        self.glassgramSelectedSlugs.removeAll()
-        self.onContentUpdated()
-    }
-
-    @objc private func glassgramCraftSelectedGifts() {
-        let inputs = self.glassgramLocalProfileGifts().compactMap { item -> StarGift.UniqueGift? in
-            guard case let .unique(gift) = item.gift, self.glassgramSelectedSlugs.contains(gift.slug),
-                  (gift.craftChancePermille ?? 0) > 0 else { return nil }
-            return gift
-        }
-        guard (1...4).contains(inputs.count), Set(inputs.map { $0.giftId }).count == 1,
-              let parent = self.parentController else { return }
-        let controller = GlassgramProfileCraftController(context: self.context, inputs: inputs)
-        controller.modalPresentationStyle = .pageSheet
-        if let sheet = controller.sheetPresentationController {
-            sheet.detents = [.medium(), .large()]
-            sheet.prefersGrabberVisible = true
-        }
-        self.glassgramSelectingCraft = false
-        self.glassgramSelectedSlugs.removeAll()
-        self.onContentUpdated()
-        parent.present(controller, animated: true)
-    }
-
-    private func glassgramSelectCraftGift(_ gift: StarGift.UniqueGift) {
-        guard (gift.craftChancePermille ?? 0) > 0 else {
-            self.glassgramCraftNotice("Этот подарок недоступен для крафта.")
-            return
-        }
-        if self.glassgramSelectedSlugs.contains(gift.slug) {
-            self.glassgramSelectedSlugs.remove(gift.slug)
-        } else {
-            let selected = self.glassgramLocalProfileGifts().compactMap { item -> StarGift.UniqueGift? in
-                guard case let .unique(value) = item.gift, self.glassgramSelectedSlugs.contains(value.slug) else { return nil }
-                return value
-            }
-            guard selected.allSatisfy({ $0.giftId == gift.giftId }) else {
-                self.glassgramCraftNotice("Выбери подарки из одной коллекции.")
-                return
-            }
-            guard self.glassgramSelectedSlugs.count < 4 else {
-                self.glassgramCraftNotice("За один раз можно выбрать до четырёх подарков.")
-                return
-            }
-            self.glassgramSelectedSlugs.insert(gift.slug)
-        }
-        self.onContentUpdated()
-    }
-
-    private func glassgramCraftNotice(_ message: String) {
-        let alert = UIAlertController(title: "Локальный крафт", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "ОК", style: .default))
-        self.parentController?.present(alert, animated: true)
     }
 
     @objc private func glassgramRefreshGiftGrid() {
@@ -421,15 +351,7 @@ replace(
     """        guard let serverGifts = self.starsProducts, let params = self.currentParams else {
             return 0.0
         }
-        let localGifts = self.glassgramLocalProfileGifts()
-        let starsProducts = serverGifts + localGifts
-        self.glassgramCraftBar.isHidden = localGifts.isEmpty
-        self.glassgramCraftBar.frame = CGRect(x: 16, y: topInset, width: max(0, params.size.width - 32), height: 40)
-        self.glassgramCraftToggle.setTitle(self.glassgramSelectingCraft ? "Отмена" : "Выбрать для крафта", for: .normal)
-        self.glassgramCraftStart.isHidden = !self.glassgramSelectingCraft
-        self.glassgramCraftStart.isEnabled = !self.glassgramSelectedSlugs.isEmpty
-        self.glassgramCraftStart.setTitle("Крафт (\\(self.glassgramSelectedSlugs.count))", for: .normal)
-        let glassgramCraftBarHeight: CGFloat = localGifts.isEmpty ? 0 : 44
+        let starsProducts = serverGifts + self.glassgramLocalProfileGifts()
 """
 )
 replace(
@@ -451,16 +373,16 @@ replace(
 """,
     """                                if isLocalGift {
                                     if case let .unique(gift) = product.gift {
-                                        if self.glassgramSelectingCraft {
-                                            self.glassgramSelectCraftGift(gift)
-                                            return
+                                        guard let parent = self.parentController else { return }
+                                        let detail = GiftViewScreen(context: self.context, subject: .uniqueGift(gift.withResellAmounts(nil), nil))
+                                        if gift.giftAddress == nil, gift.hostPeerId == nil, (gift.craftChancePermille ?? 1) > 0 {
+                                            detail.glassgramCraftAction = { [weak self, weak detail, weak parent] in
+                                                guard let self, let parent else { return }
+                                                detail?.dismissAnimated()
+                                                parent.push(GiftCraftScreen(context: self.context, gift: gift, profileGiftsContext: nil, glassgramLocal: true))
+                                            }
                                         }
-                                        let alert = UIAlertController(
-                                            title: "\\(gift.title) #\\(gift.number)", message: "Локальный подарок",
-                                            preferredStyle: .alert
-                                        )
-                                        alert.addAction(UIAlertAction(title: "ОК", style: .default))
-                                        self.parentController?.present(alert, animated: true)
+                                        parent.push(detail)
                                     }
                                     return
                                 }
@@ -469,31 +391,7 @@ replace(
 """
 )
 replace("contextAction: self.isReordering || self.canSelect ? nil", "contextAction: isLocalGift || self.isReordering || self.canSelect ? nil")
-replace(
-    "        var itemFrame = CGRect(origin: CGPoint(x: itemsSideInset, y: topInset), size: starsOptionSize)\n",
-    "        var itemFrame = CGRect(origin: CGPoint(x: itemsSideInset, y: topInset + glassgramCraftBarHeight), size: starsOptionSize)\n"
-)
-replace("- optionSpacing + topInset + 16.0", "- optionSpacing + topInset + glassgramCraftBarHeight + 16.0")
-replace(
-    "                            isSelected: self.selectedItemIds.contains(itemReferenceId),\n",
-    """                            isSelected: glassgramLocalSlug.map { self.glassgramSelectedSlugs.contains($0) } ?? self.selectedItemIds.contains(itemReferenceId),
-"""
-)
-replace(
-    '                let itemReferenceId = product.reference?.stringValue ?? ""\n',
-    """                let itemReferenceId = product.reference?.stringValue ?? ""
-                let glassgramLocalSlug: String?
-                if isLocalGift, case let .unique(gift) = product.gift {
-                    glassgramLocalSlug = gift.slug
-                } else {
-                    glassgramLocalSlug = nil
-                }
-"""
-)
-replace(
-    "                            mode: self.canSelect && !isAdded ? .select : .profile,\n",
-    "                            mode: (self.canSelect && !isAdded) || (isLocalGift && self.glassgramSelectingCraft) ? .select : .profile,\n"
-)
+replace("import GiftItemComponent\n", "import GiftItemComponent\nimport GiftCraftScreen\n")
 source.write_text(text, encoding="utf-8", newline="\n")
 
 
@@ -501,22 +399,122 @@ visual_build = source.parent.parent / "BUILD"
 build_text = visual_build.read_text(encoding="utf-8")
 existing_dependency = '        "//submodules/TelegramUI/Components/Gifts/GiftItemComponent",\n'
 assert build_text.count(existing_dependency) == 1
-dependencies = [
-    "//submodules/TelegramUI/Components/Gifts/GiftCraftScreen",
-    "//submodules/TextFormat",
-]
+dependency = "//submodules/TelegramUI/Components/Gifts/GiftCraftScreen"
 visual_build.write_text(
-    build_text.replace(existing_dependency, existing_dependency + "".join(
-        f'        "{dependency}",\n' for dependency in dependencies if f'"{dependency}"' not in build_text
-    ), 1),
+    build_text.replace(existing_dependency, existing_dependency + f'        "{dependency}",\n', 1),
     encoding="utf-8", newline="\n"
 )
-(source.parent / "GlassgramProfileCraftController.swift").write_text(
-    (assets / "profile-craft-controller.swift").read_text(encoding="utf-8-sig"),
-    encoding="utf-8", newline="\n"
-)
+
 craft_sources = checkout / "submodules/TelegramUI/Components/Gifts/GiftCraftScreen/Sources"
-(craft_sources / "GlassgramCraftCubeView.swift").write_text(
-    (assets / "local-craft-cube.swift").read_text(encoding="utf-8-sig"),
+source = craft_sources / "GiftCraftScreen.swift"
+text = source.read_text(encoding="utf-8")
+text = text.replace("craftContext: CraftGiftsContext", "craftContext: any GlassgramGiftCraftDataSource")
+replace(
+    "        profileGiftsContext: ProfileGiftsContext?\n    ) {\n",
+    "        profileGiftsContext: ProfileGiftsContext?,\n        glassgramLocal: Bool = false\n    ) {\n"
+)
+replace(
+    "        let craftContext = CraftGiftsContext(account: context.account, giftId: gift.giftId)\n",
+    """        let craftContext: any GlassgramGiftCraftDataSource
+        if glassgramLocal {
+            craftContext = GlassgramLocalGiftCraftDataSource(context: context, collection: gift.giftId)
+        } else {
+            craftContext = CraftGiftsContext(account: context.account, giftId: gift.giftId)
+        }
+"""
+)
+replace(
+    "let environment = self.environment, let genericGift = self.starGiftsMap[component.gift.giftId], let resaleContext = component.resaleContext() else {",
+    "let environment = self.environment, let resaleContext = component.resaleContext() else {"
+)
+replace(
+    "                                genericGift: genericGift,\n",
+    "                                genericGift: self.starGiftsMap[component.gift.giftId],\n"
+)
+replace(
+    "string: environment.strings.Gift_Craft_Title,",
+    'string: component.craftContext.isLocal ? "Локальный крафт" : environment.strings.Gift_Craft_Title,'
+)
+replace(
+    "            let craftAnotherGift = { [weak navigationController] in\n                guard let navigationController else {",
+    "            let craftAnotherGift = { [weak navigationController] in\n                guard !component.craftContext.isLocal, let navigationController else {"
+)
+replace(
+    "                                        customAction: .init(title: environment.strings.Gift_Craft_CraftingFailed_CraftAnotherGift",
+    "                                        customAction: component.craftContext.isLocal ? nil : .init(title: environment.strings.Gift_Craft_CraftingFailed_CraftAnotherGift"
+)
+# Report an empty catalogue without entering the normal server failure route.
+replace(
+    "                                        switch error {\n                                        case .craftFailed:",
+    """                                        if craftContext.isLocal {
+                                            state.inProgress = false
+                                            state.updated(transition: .immediate)
+                                            if let controller = controller() {
+                                                let alert = UIAlertController(title: "Локальный крафт", message: "Telegram не вернул крафтовые модели этой коллекции. Подарки остались в профиле.", preferredStyle: .alert)
+                                                alert.addAction(UIAlertAction(title: "ОК", style: .default))
+                                                controller.present(alert, animated: true)
+                                            }
+                                            return
+                                        }
+                                        switch error {
+                                        case .craftFailed:"""
+)
+source.write_text(text, encoding="utf-8", newline="\n")
+
+source = craft_sources / "SelectCraftGiftScreen.swift"
+text = source.read_text(encoding="utf-8")
+text = text.replace("craftContext: CraftGiftsContext", "craftContext: any GlassgramGiftCraftDataSource")
+text = text.replace("genericGift: StarGift.Gift", "genericGift: StarGift.Gift?")
+replace(
+    "            let resaleCount = component.genericGift.availability?.resale ?? 0\n",
+    """            guard !component.craftContext.isLocal, let genericGift = component.genericGift else {
+                return CGSize(width: availableSize.width, height: contentHeight + 20)
+            }
+            let resaleCount = genericGift.availability?.resale ?? 0
+"""
+)
+replace("                        gift: component.genericGift,\n", "                        gift: genericGift,\n")
+source.write_text(text, encoding="utf-8", newline="\n")
+(craft_sources / "GlassgramLocalGiftCraftDataSource.swift").write_text(
+    (assets / "native-craft-data.swift").read_text(encoding="utf-8-sig"),
     encoding="utf-8", newline="\n"
 )
+
+source = checkout / "submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGifts.swift"
+text = source.read_text(encoding="utf-8")
+marker = "public final class CraftGiftsContext {"
+assert text.count(marker) == 1
+at = text.index(marker)
+prefix, body = text[:at], text[at:]
+state = "        public var dataState: ProfileGiftsContext.State.DataState\n"
+assert state in body
+body = body.replace(state, state + """
+        public init(gifts: [ProfileGiftsContext.State.StarGift], count: Int32, dataState: ProfileGiftsContext.State.DataState) {
+            self.gifts = gifts
+            self.count = count
+            self.dataState = dataState
+        }
+""", 1)
+source.write_text(prefix + body, encoding="utf-8", newline="\n")
+
+
+source = checkout / "submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift"
+text = source.read_text(encoding="utf-8")
+replace(
+    "public class GiftViewScreen: ViewControllerComponentContainer {\n",
+    "public class GiftViewScreen: ViewControllerComponentContainer {\n    public var glassgramCraftAction: (() -> Void)?\n"
+)
+replace(
+    "        func craftGift() {\n",
+    """        func craftGift() {
+            if let action = (self.getController() as? GiftViewScreen)?.glassgramCraftAction {
+                action()
+                return
+            }
+"""
+)
+replace(
+    '                if let _ = component.subject.arguments?.canCraftDate {\n                    rightControlItems.append',
+    '                if component.subject.arguments?.canCraftDate != nil || (controller() as? GiftViewScreen)?.glassgramCraftAction != nil {\n                    rightControlItems.append'
+)
+source.write_text(text, encoding="utf-8", newline="\n")

@@ -261,7 +261,7 @@ start = text.index("            var items = self.isSettings ? settingsItems(")
 end = text.index("\n", start)
 profile_entry = """
             if self.isMyProfile && self.peerId == self.context.account.peerId {
-                let collectionItem = PeerInfoScreenActionItem(id: "glassgramLocalGifts", text: "Добавить подарки по ссылке") { [weak self] in
+                let collectionItem = PeerInfoScreenActionItem(id: "glassgramLocalGifts", text: "Добавить подарки") { [weak self] in
                     guard let self, let controller = self.controller else { return }
                     let collection = GlassgramLocalGiftCollectionController(context: self.context)
                     let navigation = UINavigationController(rootViewController: collection)
@@ -325,19 +325,23 @@ replace(
     private func glassgramLocalProfileGifts() -> [ProfileGiftsContext.State.StarGift] {
         guard self.peerId == self.context.account.peerId,
               !self.canSelect, !self.isCollection, !self.isReordering,
-              self.profileGifts.currentState?.filter == .All,
-              let data = UserDefaults.standard.data(forKey: "glassgram.localGiftCollection.\\(self.context.account.peerId.toInt64())"),
-              let entries = try? JSONDecoder().decode([StarGift.UniqueGift].self, from: data) else {
+              self.profileGifts.currentState?.filter == .All else {
             return []
         }
+        let stored = UserDefaults.standard.data(forKey: "glassgram.localGiftCollection.\\(self.context.account.peerId.toInt64())")
+        let unique = stored.flatMap { try? JSONDecoder().decode([StarGift.UniqueGift].self, from: $0) } ?? []
+        let generic = GlassgramLocalStarGiftStore.gifts(peerId: self.context.account.peerId)
+        let entries: [StarGift] = unique.map { .unique($0) } + generic.map { .generic($0) }
         return entries.map { gift in
-            ProfileGiftsContext.State.StarGift(
-                gift: .unique(gift), reference: nil, fromPeer: nil, date: 0,
+            let number: Int32?
+            if case let .unique(item) = gift { number = item.number } else { number = nil }
+            return ProfileGiftsContext.State.StarGift(
+                gift: gift, reference: nil, fromPeer: nil, date: 0,
                 text: nil, entities: nil, nameHidden: false, savedToProfile: true,
                 pinnedToTop: false, convertStars: nil, canUpgrade: false, canExportDate: nil,
                 upgradeStars: nil, transferStars: nil, canTransferDate: nil, canResaleDate: nil,
                 collectionIds: nil, prepaidUpgradeHash: nil, upgradeSeparate: false,
-                dropOriginalDetailsStars: nil, number: gift.number, isRefunded: false, canCraftAt: nil
+                dropOriginalDetailsStars: nil, number: number, isRefunded: false, canCraftAt: nil
             )
         }
     }
@@ -383,6 +387,13 @@ replace(
                                             }
                                         }
                                         parent.push(detail)
+                                    } else if case let .generic(gift) = product.gift {
+                                        let alert = UIAlertController(
+                                            title: gift.title ?? "Подарок за звёзды",
+                                            message: "\\(gift.price) ⭐ · Локальная карточка", preferredStyle: .alert
+                                        )
+                                        alert.addAction(UIAlertAction(title: "ОК", style: .default))
+                                        self.parentController?.present(alert, animated: true)
                                     }
                                     return
                                 }
@@ -516,5 +527,36 @@ replace(
 replace(
     '                if let _ = component.subject.arguments?.canCraftDate {\n                    rightControlItems.append',
     '                if component.subject.arguments?.canCraftDate != nil || (controller() as? GiftViewScreen)?.glassgramCraftAction != nil {\n                    rightControlItems.append'
+)
+source.write_text(text, encoding="utf-8", newline="\n")
+
+
+source = checkout / "submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGifts.swift"
+with source.open("a", encoding="utf-8") as file:
+    file.write("\n" + (assets / "stars-profile-store.swift").read_text(encoding="utf-8-sig"))
+(profile_sources / "GlassgramStarsCatalogController.swift").write_text(
+    (assets / "stars-profile-catalog.swift").read_text(encoding="utf-8-sig"),
+    encoding="utf-8", newline="\n"
+)
+
+source = checkout / "submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift"
+text = source.read_text(encoding="utf-8")
+replace(
+    "            var rightControlItems: [GlassControlGroupComponent.Item] = []\n",
+    """            var rightControlItems: [GlassControlGroupComponent.Item] = []
+            if let arguments = component.subject.arguments, arguments.messageId != nil,
+               case let .generic(gift) = arguments.gift {
+                rightControlItems.append(GlassControlGroupComponent.Item(
+                    id: AnyHashable("glassgramSaveLocalStarGift"),
+                    content: .icon("Peer Info/Gifts/AddToCollection"),
+                    action: {
+                        guard let current = controller(), GlassgramLocalStarGiftStore.add(gift, peerId: component.context.account.peerId) else { return }
+                        let alert = UIAlertController(title: "Добавлено в локальный профиль", message: nil, preferredStyle: .alert)
+                        alert.addAction(UIAlertAction(title: "ОК", style: .default))
+                        current.present(alert, animated: true)
+                    }
+                ))
+            }
+"""
 )
 source.write_text(text, encoding="utf-8", newline="\n")

@@ -42,7 +42,7 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
     private func refreshEmptyState() {
         if self.gifts.isEmpty {
             let label = UILabel()
-            label.text = "Нажми «+» и вставь ссылку t.me/nft/…"
+            label.text = "Нажми «+», чтобы добавить подарок."
             label.textAlignment = .center
             label.numberOfLines = 0
             label.textColor = .secondaryLabel
@@ -57,6 +57,19 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
     }
 
     @objc private func addGift() {
+        let menu = UIAlertController(title: "Добавить подарок", message: nil, preferredStyle: .alert)
+        menu.addAction(UIAlertAction(title: "Подарки за звёзды", style: .default) { [weak self] _ in
+            guard let self else { return }
+            self.navigationController?.pushViewController(GlassgramStarsCatalogController(context: self.context), animated: true)
+        })
+        menu.addAction(UIAlertAction(title: "Коллекционный по ссылке", style: .default) { [weak self] _ in
+            DispatchQueue.main.async { self?.addCollectibleGift() }
+        })
+        menu.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+        self.present(menu, animated: true)
+    }
+
+    private func addCollectibleGift() {
         let prompt = UIAlertController(title: "Добавить подарок", message: "Вставь ссылку на существующий коллекционный подарок.", preferredStyle: .alert)
         prompt.addTextField { field in
             field.placeholder = "https://t.me/nft/…"

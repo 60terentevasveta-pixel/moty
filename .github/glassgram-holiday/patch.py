@@ -396,8 +396,7 @@ replace(
         |> take(1)
         |> deliverOnMainQueue).startStandalone(next: { [weak self] peer in
             guard let self, let parent = self.parentController else { return }
-            let username = peer?.addressName
-            let owner = username.map { "@" + $0 } ?? peer?.compactDisplayTitle ?? "Вы"
+            let owner = peer?.compactDisplayTitle ?? "Вы"
             switch product.gift {
             case let .unique(gift):
                 let shownGift = GlassgramLocalStarGiftStore.displayGift(gift, ownerName: owner)
@@ -638,9 +637,5 @@ replace(
 replace(
     "            } else if (incoming && !converted && !upgraded && canUpgrade) || canGiftUpgrade {",
     "            } else if (controller() as? GiftViewScreen)?.glassgramLocalUpgrade != nil || (incoming && !converted && !upgraded && canUpgrade) || canGiftUpgrade {"
-)
-replace(
-    "                let buttonTitle = subject.arguments?.upgradeStars != nil ? strings.Gift_Upgrade_Confirm : upgradeString",
-    '                let buttonTitle = (controller() as? GiftViewScreen)?.glassgramLocalUpgrade != nil ? "Улучшить локально" : (subject.arguments?.upgradeStars != nil ? strings.Gift_Upgrade_Confirm : upgradeString)'
 )
 source.write_text(text, encoding="utf-8", newline="\n")

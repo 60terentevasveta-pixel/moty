@@ -20,6 +20,14 @@ public enum GlassgramLocalStarGiftStore {
 }
 
 extension GlassgramLocalStarGiftStore {
+    public static func remove(_ gift: StarGift.Gift, peerId: EnginePeer.Id) -> Bool {
+        let remaining = self.gifts(peerId: peerId).filter { $0.id != gift.id }
+        guard let data = try? JSONEncoder().encode(remaining) else { return false }
+        UserDefaults.standard.set(data, forKey: self.key(peerId))
+        NotificationCenter.default.post(name: Notification.Name("GlassgramLocalGiftCollectionChanged"), object: nil)
+        return true
+    }
+
     public static func displayGift(_ gift: StarGift.UniqueGift, ownerName: String) -> StarGift.UniqueGift {
         return StarGift.UniqueGift(
             id: gift.id, giftId: gift.giftId, title: gift.title, number: gift.number, slug: gift.slug,
@@ -54,12 +62,18 @@ extension GlassgramLocalStarGiftStore {
         let oldData = defaults.data(forKey: collectibleKey)
         let previous = oldData.flatMap { try? JSONDecoder().decode([StarGift.UniqueGift].self, from: $0) } ?? []
         let id = Int64.random(in: Int64.min ... -1)
-        let number = Int32.random(in: 1...999999)
+        let usedNumbers = Set(previous.filter { $0.giftId == gift.id }.map { $0.number })
+        let upperBound = max(1, gift.availability?.total ?? 10000)
+        guard Int64(usedNumbers.filter { (1...upperBound).contains($0) }.count) < Int64(upperBound) else { return nil }
+        var number = Int32.random(in: 1...upperBound)
+        while usedNumbers.contains(number) {
+            number = number == upperBound ? 1 : number + 1
+        }
         let unique = StarGift.UniqueGift(
             id: id, giftId: gift.id, title: gift.title ?? "Подарок за звёзды", number: number,
             slug: "glassgram-upgrade-\(UUID().uuidString)", owner: .name(ownerName),
             attributes: [model, pattern, background],
-            availability: .init(issued: 0, total: max(1, gift.availability?.total ?? 1)),
+            availability: .init(issued: 0, total: upperBound),
             giftAddress: nil, resellAmounts: nil, resellForTonOnly: false, releasedBy: gift.releasedBy,
             valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [],
             themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: nil

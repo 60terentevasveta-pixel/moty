@@ -9,6 +9,7 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
     private let context: AccountContext
     private let storageKey: String
     private var gifts: [StarGift.UniqueGift]
+    private var regularGifts: [StarGift.Gift] = []
     private let lookup = MetaDisposable()
     private lazy var addButton = UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(addGift))
 
@@ -39,8 +40,21 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
         self.refreshEmptyState()
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        self.reloadCollection()
+    }
+
+    private func reloadCollection() {
+        let data = UserDefaults.standard.data(forKey: self.storageKey)
+        self.gifts = data.flatMap { try? JSONDecoder().decode([StarGift.UniqueGift].self, from: $0) } ?? []
+        self.regularGifts = GlassgramLocalStarGiftStore.gifts(peerId: self.context.account.peerId)
+        self.refreshEmptyState()
+        self.tableView.reloadData()
+    }
+
     private func refreshEmptyState() {
-        if self.gifts.isEmpty {
+        if self.gifts.isEmpty && self.regularGifts.isEmpty {
             let label = UILabel()
             label.text = "Нажми «+», чтобы добавить подарок."
             label.textAlignment = .center
@@ -127,14 +141,58 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
         self.present(alert, animated: true)
     }
 
+    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
+
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        return self.gifts.count
+        return section == 0 ? self.gifts.count : self.regularGifts.count
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        guard self.tableView(tableView, numberOfRowsInSection: section) > 0 else { return nil }
+        return section == 0 ? "Коллекционные" : "Подарки за звёзды"
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        if indexPath.section == 1 {
+            let gift = self.regularGifts[indexPath.row]
+            let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+            cell.textLabel?.text = gift.title ?? "Подарок за звёзды"
+            cell.detailTextLabel?.text = "\(gift.price) ★ · #\(gift.id)"
+            cell.selectionStyle = .none
+            return cell
+        }
         let cell = tableView.dequeueReusableCell(withIdentifier: "gift", for: indexPath) as! GlassgramLocalGiftCell
         cell.configure(gift: self.gifts[indexPath.row], context: self.context)
         return cell
+    }
+
+    override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        let slug = indexPath.section == 0 ? self.gifts[indexPath.row].slug : nil
+        let regular = indexPath.section == 1 ? self.regularGifts[indexPath.row] : nil
+        let action = UIContextualAction(style: .destructive, title: "Удалить") { [weak self] _, _, completion in
+            guard let self else { completion(false); return }
+            if let regular {
+                guard GlassgramLocalStarGiftStore.remove(regular, peerId: self.context.account.peerId) else {
+                    completion(false)
+                    return
+                }
+            } else if let slug {
+                let defaults = UserDefaults.standard
+                guard let data = defaults.data(forKey: self.storageKey),
+                      let current = try? JSONDecoder().decode([StarGift.UniqueGift].self, from: data),
+                      let updated = try? JSONEncoder().encode(current.filter { $0.slug != slug }) else {
+                    completion(false)
+                    return
+                }
+                defaults.set(updated, forKey: self.storageKey)
+                NotificationCenter.default.post(name: Notification.Name("GlassgramLocalGiftCollectionChanged"), object: nil)
+            }
+            completion(true)
+            self.reloadCollection()
+        }
+        let actions = UISwipeActionsConfiguration(actions: [action])
+        actions.performsFirstActionWithFullSwipe = false
+        return actions
     }
 }
 

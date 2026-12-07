@@ -39,6 +39,24 @@ extension GlassgramLocalStarGiftStore {
         )
     }
 
+    public static func heartMedia(account: Account, data: Data, name: String, ext: String, id: Int64) -> TelegramMediaFile {
+        let resource = LocalFileMediaResource(fileId: id)
+        account.postbox.mediaBox.storeResourceData(resource.id, data: data)
+        return TelegramMediaFile(
+            fileId: MediaId(namespace: Namespaces.Media.LocalFile, id: id),
+            partialReference: nil, resource: resource, previewRepresentations: [],
+            videoThumbnails: [], immediateThumbnailData: nil,
+            mimeType: ext == "webm" ? "video/webm" : "application/x-tgsticker",
+            size: Int64(data.count),
+            attributes: [.FileName(fileName: name), .Sticker(displayText: "❤️", packReference: nil, maskData: nil)],
+            alternativeRepresentations: []
+        )
+    }
+
+    public static func isCustomHeart(_ gift: StarGift.Gift) -> Bool {
+        return gift.id == 5170145012310081615 && gift.price == 15
+    }
+
     public static func upgrade(
         _ gift: StarGift.Gift,
         peerId: EnginePeer.Id,
@@ -46,7 +64,7 @@ extension GlassgramLocalStarGiftStore {
         attributes: [StarGift.UniqueGift.Attribute]
     ) -> ProfileGiftsContext.State.StarGift? {
         let regular = self.gifts(peerId: peerId)
-        guard regular.contains(where: { $0.id == gift.id }), gift.upgradeStars != nil else { return nil }
+        guard regular.contains(where: { $0.id == gift.id }), (gift.upgradeStars != nil || self.isCustomHeart(gift)) else { return nil }
 
         let models = attributes.filter {
             if case let .model(_, _, _, crafted) = $0 { return !crafted }
@@ -63,17 +81,18 @@ extension GlassgramLocalStarGiftStore {
         let previous = oldData.flatMap { try? JSONDecoder().decode([StarGift.UniqueGift].self, from: $0) } ?? []
         let id = Int64.random(in: Int64.min ... -1)
         let usedNumbers = Set(previous.filter { $0.giftId == gift.id }.map { $0.number })
-        let upperBound = max(1, gift.availability?.total ?? 10000)
+        let isHeart = self.isCustomHeart(gift)
+        let upperBound = isHeart ? 500000 : max(1, gift.availability?.total ?? 10000)
         guard Int64(usedNumbers.filter { (1...upperBound).contains($0) }.count) < Int64(upperBound) else { return nil }
-        var number = Int32.random(in: 1...upperBound)
-        while usedNumbers.contains(number) {
+        var number = isHeart ? 1 : Int32.random(in: 1...upperBound)
+        while !isHeart && usedNumbers.contains(number) {
             number = number == upperBound ? 1 : number + 1
         }
         let unique = StarGift.UniqueGift(
             id: id, giftId: gift.id, title: gift.title ?? "Подарок за звёзды", number: number,
-            slug: "glassgram-upgrade-\(UUID().uuidString)", owner: .name(ownerName),
+            slug: (isHeart ? "glassgram-upgrade-heart-" : "glassgram-upgrade-") + UUID().uuidString, owner: .name(ownerName),
             attributes: [model, pattern, background],
-            availability: .init(issued: 0, total: upperBound),
+            availability: .init(issued: isHeart ? 1 : 0, total: upperBound),
             giftAddress: nil, resellAmounts: nil, resellForTonOnly: false, releasedBy: gift.releasedBy,
             valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [],
             themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: nil

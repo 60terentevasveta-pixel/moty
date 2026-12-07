@@ -699,16 +699,36 @@ replace(
                controller.glassgramLocalUpgrade != nil,
                case let .generic(gift) = self.subject.arguments?.gift,
                GlassgramLocalStarGiftStore.isCustomHeart(gift) {
-                guard let heart = self.glassgramMakeHeartUpgrade() else { return }
-                self.glassgramHeartResult = heart.result
-                self.upgradePreview = StarGiftUpgradePreview(attributes: heart.preview, prices: [], nextPrices: [])
+                if self.glassgramHeartResult == nil {
+                    guard !self.inProgress else { return }
+                    self.inProgress = true
+                    self.updated()
+                    let account = self.context.account
+                    self.upgradePreviewDisposable.add(freeMediaFileResourceInteractiveFetched(account: account, userLocation: .other, fileReference: .standalone(media: gift.file), resource: gift.file.resource).start())
+                    self.upgradePreviewDisposable.add((account.postbox.mediaBox.resourceData(gift.file.resource)
+                    |> filter { $0.complete }
+                    |> take(1)
+                    |> deliverOnMainQueue).start(next: { [weak self] resource in
+                        guard let self else { return }
+                        self.inProgress = false
+                        guard let data = try? Data(contentsOf: URL(fileURLWithPath: resource.path)),
+                              let heart = self.glassgramMakeHeartUpgrade(original: data) else {
+                            self.updated()
+                            return
+                        }
+                        self.glassgramHeartResult = heart.result
+                        self.upgradePreview = StarGiftUpgradePreview(attributes: heart.preview, prices: [], nextPrices: [])
+                        self.requestUpgradePreview()
+                    }))
+                    return
+                }
             }"""
 )
 replace(
     "        private var glassgramHeartResult: [StarGift.UniqueGift.Attribute]?",
     """        private var glassgramHeartResult: [StarGift.UniqueGift.Attribute]?
 
-        private func glassgramMakeHeartUpgrade() -> (preview: [StarGift.UniqueGift.Attribute], result: [StarGift.UniqueGift.Attribute])? {
+        private func glassgramMakeHeartUpgrade(original: Data) -> (preview: [StarGift.UniqueGift.Attribute], result: [StarGift.UniqueGift.Attribute])? {
             func file(_ name: String, _ ext: String, _ id: Int64) -> TelegramMediaFile? {
                 guard let url = Bundle.main.url(forResource: name, withExtension: ext),
                       let data = try? Data(contentsOf: url) else { return nil }
@@ -718,12 +738,61 @@ replace(
                   let pattern = file("GlassgramHeart4", "tgs", -915002) else { return nil }
             let black: StarGift.UniqueGift.Attribute = .backdrop(name: "Black", id: 915001, innerColor: 0x191919, outerColor: 0x000000, patternColor: 0x494949, textColor: 0xffffff, rarity: .permille(2))
             let hearts: StarGift.UniqueGift.Attribute = .pattern(name: "Heart", file: pattern, rarity: .permille(2))
-            let preview = ["Pink", "Blue", "Purple", "Gold"].enumerated().compactMap { index, name -> StarGift.UniqueGift.Attribute? in
-                guard let color = file("GlassgramHeart\\(index)", "tgs", -915010 - Int64(index)) else { return nil }
-                return .model(name: name, file: color, rarity: .permille(250), crafted: false)
+            guard let diamond = file("GlassgramHeartDiamond", "tgs", -915003),
+                  let spark = file("GlassgramHeartSpark", "tgs", -915004),
+                  let json = TGGUnzipData(original, 5 * 1024 * 1024),
+                  let animation = try? JSONSerialization.jsonObject(with: json) else { return nil }
+
+            func recolor(_ value: Any, shift: CGFloat) -> Any {
+                if let items = value as? [Any] {
+                    return items.map { recolor($0, shift: shift) }
+                }
+                guard let item = value as? [String: Any] else { return value }
+                var updated = item.mapValues { recolor($0, shift: shift) }
+                func shiftRGB(_ channels: [Double]) -> [Double] {
+                    guard channels.count >= 3 else { return channels }
+                    let color = UIColor(red: CGFloat(channels[0]), green: CGFloat(channels[1]), blue: CGFloat(channels[2]), alpha: 1)
+                    var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+                    guard color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha), saturation > 0.12 else { return channels }
+                    let shifted = UIColor(hue: (hue + shift).truncatingRemainder(dividingBy: 1), saturation: saturation, brightness: brightness, alpha: 1)
+                    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+                    guard shifted.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return channels }
+                    return [Double(red), Double(green), Double(blue)] + Array(channels.dropFirst(3))
+                }
+                if let type = item["ty"] as? String, ["fl", "st"].contains(type),
+                   var property = item["c"] as? [String: Any], let channels = property["k"] as? [Double] {
+                    property["k"] = shiftRGB(channels)
+                    updated["c"] = property
+                } else if let type = item["ty"] as? String, ["gf", "gs"].contains(type),
+                          var gradient = item["g"] as? [String: Any], let count = gradient["p"] as? Int,
+                          var property = gradient["k"] as? [String: Any], var stops = property["k"] as? [Double],
+                          count <= stops.count / 4 {
+                    for index in 0..<count {
+                        let rgb = (index * 4 + 1)..<(index * 4 + 4)
+                        stops.replaceSubrange(rgb, with: shiftRGB(Array(stops[rgb])))
+                    }
+                    property["k"] = stops
+                    gradient["k"] = property
+                    updated["g"] = gradient
+                }
+                return updated
             }
+
+            let colors: [(String, CGFloat)] = [("Pink", 0), ("Blue", 0.65), ("Purple", 0.83), ("Gold", 0.22)]
+            let previews = colors.enumerated().compactMap { index, color -> StarGift.UniqueGift.Attribute? in
+                guard let data = try? JSONSerialization.data(withJSONObject: recolor(animation, shift: color.1)) else { return nil }
+                let media = GlassgramLocalStarGiftStore.heartMedia(account: self.context.account, data: TGGZipData(data, 6), name: "Heart.tgs", ext: "tgs", id: -915030 - Int64(index))
+                return .model(name: color.0, file: media, rarity: .permille(250), crafted: false)
+            }
+            guard previews.count == colors.count else { return nil }
+            let patterns: [StarGift.UniqueGift.Attribute] = [hearts, .pattern(name: "Diamond", file: diamond, rarity: .permille(2)), .pattern(name: "Spark", file: spark, rarity: .permille(2))]
+            let backdrops: [StarGift.UniqueGift.Attribute] = [
+                .backdrop(name: "Rose", id: 915002, innerColor: 0xb95188, outerColor: 0x572a55, patternColor: 0xf3b5d6, textColor: 0xffffff, rarity: .permille(2)),
+                .backdrop(name: "Blue", id: 915003, innerColor: 0x4f8ac3, outerColor: 0x22396f, patternColor: 0xa8d8ff, textColor: 0xffffff, rarity: .permille(2)),
+                .backdrop(name: "Gold", id: 915004, innerColor: 0xac792d, outerColor: 0x563623, patternColor: 0xffdb9f, textColor: 0xffffff, rarity: .permille(2))
+            ]
             let result: StarGift.UniqueGift.Attribute = .model(name: "Heart", file: model, rarity: .permille(2), crafted: false)
-            return (preview + [hearts, black], [result, hearts, black])
+            return (previews + patterns + backdrops, [result, hearts, black])
         }"""
 )
 replace(
@@ -731,4 +800,19 @@ replace(
     """                    let isLocalHeart = arguments.reference == nil && GlassgramLocalStarGiftStore.isCustomHeart(gift)
                     if !isLocalHeart && (arguments.canUpgrade || arguments.upgradeStars != nil || arguments.prepaidUpgradeHash != nil) {"""
 )
+replace("import TelegramCore\n", "import TelegramCore\nimport GZip\n")
+source.write_text(text, encoding="utf-8", newline="\n")
+
+source = checkout / "submodules/TelegramUI/Components/Gifts/GiftViewScreen/BUILD"
+text = source.read_text(encoding="utf-8")
+replace('        "//submodules/TelegramCore",\n', '        "//submodules/TelegramCore",\n        "//submodules/GZip",\n')
+source.write_text(text, encoding="utf-8", newline="\n")
+
+source = checkout / "submodules/TelegramUI/Components/Gifts/GiftAnimationComponent/Sources/GiftCompositionComponent.swift"
+text = source.read_text(encoding="utf-8")
+for attribute in ("Pattern", "Backdrop"):
+    old = f"while random{attribute}Index == previous{attribute}Index && !self.preview{attribute}s.isEmpty"
+    if text.count(old) != 2:
+        raise RuntimeError(f"{source}: expected two transitions for {attribute}")
+    text = text.replace(old, f"while random{attribute}Index == previous{attribute}Index && self.preview{attribute}s.count > 1")
 source.write_text(text, encoding="utf-8", newline="\n")

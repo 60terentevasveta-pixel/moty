@@ -638,4 +638,53 @@ replace(
     "            } else if (incoming && !converted && !upgraded && canUpgrade) || canGiftUpgrade {",
     "            } else if (controller() as? GiftViewScreen)?.glassgramLocalUpgrade != nil || (incoming && !converted && !upgraded && canUpgrade) || canGiftUpgrade {"
 )
+replace(
+    "        let upgradePreviewDisposable = DisposableSet()",
+    """        let upgradePreviewDisposable = DisposableSet()
+        private var glassgramEditionCatalog: ResaleGiftsContext?
+        var glassgramEdition: StarGift.UniqueGift.Availability?
+
+        func glassgramLoadEdition(_ giftId: Int64) {
+            let catalog = ResaleGiftsContext(account: self.context.account, giftId: giftId, forCrafting: false)
+            self.glassgramEditionCatalog = catalog
+            self.upgradePreviewDisposable.add((catalog.state
+            |> filter { state in
+                if case .ready = state.dataState { return true }
+                return false
+            }
+            |> take(1)
+            |> deliverOnMainQueue).start(next: { [weak self] state in
+                guard let self else { return }
+                self.glassgramEditionCatalog = nil
+                for item in state.gifts {
+                    if case let .unique(gift) = item, gift.giftId == giftId {
+                        self.glassgramEdition = gift.availability
+                        self.updated(transition: .immediate)
+                        break
+                    }
+                }
+            }))
+        }"""
+)
+replace(
+    "            if case let .unique(gift) = subject.arguments?.gift, gift.resellForTonOnly {",
+    """            if case let .unique(gift) = subject.arguments?.gift, gift.slug.hasPrefix("glassgram-upgrade-") {
+                self.glassgramLoadEdition(gift.giftId)
+            }
+            if case let .unique(gift) = subject.arguments?.gift, gift.resellForTonOnly {"""
+)
+replace(
+    "                    let isLocalUpgrade = controller.glassgramLocalUpgrade != nil",
+    """                    let isLocalUpgrade = controller.glassgramLocalUpgrade != nil
+                    if isLocalUpgrade, case let .unique(gift) = result.gift {
+                        self.glassgramLoadEdition(gift.giftId)
+                    }"""
+)
+replace(
+    "                    let issuedString = presentationStringsFormattedNumber(uniqueGift.availability.issued, environment.dateTimeFormat.groupingSeparator)\n                    let totalString = presentationStringsFormattedNumber(uniqueGift.availability.total, environment.dateTimeFormat.groupingSeparator)",
+    """                    let edition = uniqueGift.slug.hasPrefix("glassgram-upgrade-") ? state.glassgramEdition : uniqueGift.availability
+                    let issuedString = edition.map { presentationStringsFormattedNumber($0.issued, environment.dateTimeFormat.groupingSeparator) } ?? "—"
+                    let totalString = presentationStringsFormattedNumber(edition?.total ?? uniqueGift.availability.total, environment.dateTimeFormat.groupingSeparator)"""
+)
+
 source.write_text(text, encoding="utf-8", newline="\n")

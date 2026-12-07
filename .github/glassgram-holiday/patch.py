@@ -332,13 +332,17 @@ replace(
         let unique = stored.flatMap { try? JSONDecoder().decode([StarGift.UniqueGift].self, from: $0) } ?? []
         let generic = GlassgramLocalStarGiftStore.gifts(peerId: self.context.account.peerId)
         let entries: [StarGift] = unique.map { .unique($0) } + generic.map { .generic($0) }
+        func glassgramCanUpgrade(_ gift: StarGift) -> Bool {
+            if case let .generic(value) = gift { return value.upgradeStars != nil }
+            return false
+        }
         return entries.map { gift in
             let number: Int32?
             if case let .unique(item) = gift { number = item.number } else { number = nil }
             return ProfileGiftsContext.State.StarGift(
                 gift: gift, reference: nil, fromPeer: nil, date: 0,
                 text: nil, entities: nil, nameHidden: false, savedToProfile: true,
-                pinnedToTop: false, convertStars: nil, canUpgrade: false, canExportDate: nil,
+                pinnedToTop: false, convertStars: nil, canUpgrade: glassgramCanUpgrade(gift), canExportDate: nil,
                 upgradeStars: nil, transferStars: nil, canTransferDate: nil, canResaleDate: nil,
                 collectionIds: nil, prepaidUpgradeHash: nil, upgradeSeparate: false,
                 dropOriginalDetailsStars: nil, number: number, isRefunded: false, canCraftAt: nil
@@ -376,25 +380,7 @@ replace(
                                     if self.selectedItemIds.contains(itemReferenceId) {
 """,
     """                                if isLocalGift {
-                                    if case let .unique(gift) = product.gift {
-                                        guard let parent = self.parentController else { return }
-                                        let detail = GiftViewScreen(context: self.context, subject: .uniqueGift(gift.withResellAmounts(nil), nil))
-                                        if gift.giftAddress == nil, gift.hostPeerId == nil, (gift.craftChancePermille ?? 1) > 0 {
-                                            detail.glassgramCraftAction = { [weak self, weak detail, weak parent] in
-                                                guard let self, let parent else { return }
-                                                detail?.dismissAnimated()
-                                                parent.push(GiftCraftScreen(context: self.context, gift: gift, profileGiftsContext: nil, glassgramLocal: true))
-                                            }
-                                        }
-                                        parent.push(detail)
-                                    } else if case let .generic(gift) = product.gift {
-                                        let alert = UIAlertController(
-                                            title: gift.title ?? "Подарок за звёзды",
-                                            message: "\\(gift.price) ⭐ · Локальная карточка", preferredStyle: .alert
-                                        )
-                                        alert.addAction(UIAlertAction(title: "ОК", style: .default))
-                                        self.parentController?.present(alert, animated: true)
-                                    }
+                                    self.glassgramOpenLocalGift(product)
                                     return
                                 }
                                 if self.canSelect {
@@ -402,6 +388,43 @@ replace(
 """
 )
 replace("contextAction: self.isReordering || self.canSelect ? nil", "contextAction: isLocalGift || self.isReordering || self.canSelect ? nil")
+replace(
+    "    @objc private func glassgramRefreshGiftGrid() {\n",
+    """    private func glassgramOpenLocalGift(_ product: ProfileGiftsContext.State.StarGift) {
+        let accountId = self.context.account.peerId
+        let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: accountId))
+        |> take(1)
+        |> deliverOnMainQueue).startStandalone(next: { [weak self] peer in
+            guard let self, let parent = self.parentController else { return }
+            let username = peer?.addressName
+            let owner = username.map { "@" + $0 } ?? peer?.compactDisplayTitle ?? "Вы"
+            switch product.gift {
+            case let .unique(gift):
+                let shownGift = GlassgramLocalStarGiftStore.displayGift(gift, ownerName: owner)
+                let detail = GiftViewScreen(context: self.context, subject: .uniqueGift(shownGift, nil))
+                if gift.giftAddress == nil, gift.hostPeerId == nil, (gift.craftChancePermille ?? 1) > 0 {
+                    detail.glassgramCraftAction = { [weak self, weak detail, weak parent] in
+                        guard let self, let parent else { return }
+                        detail?.dismissAnimated()
+                        parent.push(GiftCraftScreen(context: self.context, gift: gift, profileGiftsContext: nil, glassgramLocal: true))
+                    }
+                }
+                parent.push(detail)
+            case let .generic(gift):
+                let detail = GiftViewScreen(context: self.context, subject: .profileGift(accountId, product))
+                if gift.upgradeStars != nil {
+                    detail.glassgramLocalUpgrade = { attributes in
+                        return GlassgramLocalStarGiftStore.upgrade(gift, peerId: accountId, ownerName: owner, attributes: attributes)
+                    }
+                }
+                parent.push(detail)
+            }
+        })
+    }
+
+    @objc private func glassgramRefreshGiftGrid() {
+"""
+)
 replace("import GiftItemComponent\n", "import GiftItemComponent\nimport GiftCraftScreen\n")
 source.write_text(text, encoding="utf-8", newline="\n")
 
@@ -558,5 +581,66 @@ replace(
                 ))
             }
 """
+)
+source.write_text(text, encoding="utf-8", newline="\n")
+
+
+source = checkout / "submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift"
+text = source.read_text(encoding="utf-8")
+replace(
+    "    public var glassgramCraftAction: (() -> Void)?\n",
+    "    public var glassgramCraftAction: (() -> Void)?\n    public var glassgramLocalUpgrade: (([StarGift.UniqueGift.Attribute]) -> ProfileGiftsContext.State.StarGift?)?\n"
+)
+replace(
+    "            guard let reference = self.subject.arguments?.reference else {\n                return\n            }\n            self.upgradeForm = nil",
+    "            guard (self.getController() as? GiftViewScreen)?.glassgramLocalUpgrade == nil, let reference = self.subject.arguments?.reference else {\n                return\n            }\n            self.upgradeForm = nil"
+)
+before = "            guard let arguments = self.subject.arguments, let peerId = arguments.peerId, let starsContext = self.context.starsContext, let starsState = starsContext.currentState else {"
+replace(before, "            guard let arguments = self.subject.arguments, let peerId = arguments.peerId else {")
+replace(
+    "            let proceed: (Int64?) -> Void = { [weak self, starsContext] formId in",
+    "            let starsContext = self.context.starsContext\n            let proceed: (Int64?) -> Void = { [weak self, starsContext] formId in"
+)
+replace(
+    "                if let upgradeGift = controller.upgradeGift {",
+    """                if let local = controller.glassgramLocalUpgrade {
+                    upgradeGiftImpl = { _, _ in
+                        guard let attributes = self.upgradePreview?.attributes, let result = local(attributes) else {
+                            return .fail(.generic)
+                        }
+                        return .single(result)
+                    }
+                } else if let upgradeGift = controller.upgradeGift {"""
+)
+replace(
+    "                    self.subject = .profileGift(peerId, result)\n                    self.updated(transition: .spring(duration: 0.4))\n                    \n                    Queue.mainQueue().after(2.5) {\n                        starsContext?.load(force: true)\n                    }",
+    """                    let isLocalUpgrade = controller.glassgramLocalUpgrade != nil
+                    controller.glassgramLocalUpgrade = nil
+                    self.subject = .profileGift(peerId, result)
+                    self.updated(transition: .spring(duration: 0.4))
+
+                    if !isLocalUpgrade {
+                        Queue.mainQueue().after(2.5) {
+                            starsContext?.load(force: true)
+                        }
+                    }"""
+)
+replace(
+    "            if let upgradeStars = arguments.upgradeStars, upgradeStars > 0 {\n                proceed(nil)",
+    """            if (self.getController() as? GiftViewScreen)?.glassgramLocalUpgrade != nil {
+                proceed(nil)
+                return
+            }
+            guard let starsContext, let starsState = starsContext.currentState else { return }
+            if let upgradeStars = arguments.upgradeStars, upgradeStars > 0 {
+                proceed(nil)"""
+)
+replace(
+    "            } else if (incoming && !converted && !upgraded && canUpgrade) || canGiftUpgrade {",
+    "            } else if (controller() as? GiftViewScreen)?.glassgramLocalUpgrade != nil || (incoming && !converted && !upgraded && canUpgrade) || canGiftUpgrade {"
+)
+replace(
+    "                let buttonTitle = subject.arguments?.upgradeStars != nil ? strings.Gift_Upgrade_Confirm : upgradeString",
+    '                let buttonTitle = (controller() as? GiftViewScreen)?.glassgramLocalUpgrade != nil ? "Улучшить локально" : (subject.arguments?.upgradeStars != nil ? strings.Gift_Upgrade_Confirm : upgradeString)'
 )
 source.write_text(text, encoding="utf-8", newline="\n")

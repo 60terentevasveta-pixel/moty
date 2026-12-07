@@ -18,3 +18,64 @@ public enum GlassgramLocalStarGiftStore {
         return true
     }
 }
+
+extension GlassgramLocalStarGiftStore {
+    public static func displayGift(_ gift: StarGift.UniqueGift, ownerName: String) -> StarGift.UniqueGift {
+        return StarGift.UniqueGift(
+            id: gift.id, giftId: gift.giftId, title: gift.title, number: gift.number, slug: gift.slug,
+            owner: .name(ownerName), attributes: gift.attributes, availability: gift.availability,
+            giftAddress: nil, resellAmounts: nil, resellForTonOnly: false, releasedBy: gift.releasedBy,
+            valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [],
+            themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil,
+            craftChancePermille: gift.craftChancePermille
+        )
+    }
+
+    public static func upgrade(
+        _ gift: StarGift.Gift,
+        peerId: EnginePeer.Id,
+        ownerName: String,
+        attributes: [StarGift.UniqueGift.Attribute]
+    ) -> ProfileGiftsContext.State.StarGift? {
+        let regular = self.gifts(peerId: peerId)
+        guard regular.contains(where: { $0.id == gift.id }), gift.upgradeStars != nil else { return nil }
+
+        let models = attributes.filter {
+            if case let .model(_, _, _, crafted) = $0 { return !crafted }
+            return false
+        }
+        let patterns = attributes.filter { if case .pattern = $0 { return true }; return false }
+        let backgrounds = attributes.filter { if case .backdrop = $0 { return true }; return false }
+        guard let model = models.randomElement(), let pattern = patterns.randomElement(),
+              let background = backgrounds.randomElement() else { return nil }
+
+        let defaults = UserDefaults.standard
+        let collectibleKey = "glassgram.localGiftCollection.\(peerId.toInt64())"
+        let oldData = defaults.data(forKey: collectibleKey)
+        let previous = oldData.flatMap { try? JSONDecoder().decode([StarGift.UniqueGift].self, from: $0) } ?? []
+        let id = Int64.random(in: Int64.min ... -1)
+        let number = Int32.random(in: 1...999999)
+        let unique = StarGift.UniqueGift(
+            id: id, giftId: gift.id, title: gift.title ?? "Подарок за звёзды", number: number,
+            slug: "glassgram-upgrade-\(UUID().uuidString)", owner: .name(ownerName),
+            attributes: [model, pattern, background],
+            availability: .init(issued: 0, total: max(1, gift.availability?.total ?? 1)),
+            giftAddress: nil, resellAmounts: nil, resellForTonOnly: false, releasedBy: gift.releasedBy,
+            valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [],
+            themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: nil
+        )
+        guard let remainingData = try? JSONEncoder().encode(regular.filter { $0.id != gift.id }),
+              let collectibleData = try? JSONEncoder().encode([unique] + previous) else { return nil }
+        defaults.set(collectibleData, forKey: collectibleKey)
+        defaults.set(remainingData, forKey: self.key(peerId))
+        NotificationCenter.default.post(name: Notification.Name("GlassgramLocalGiftCollectionChanged"), object: nil)
+        return ProfileGiftsContext.State.StarGift(
+            gift: .unique(unique), reference: nil, fromPeer: nil, date: 0,
+            text: nil, entities: nil, nameHidden: false, savedToProfile: true,
+            pinnedToTop: false, convertStars: nil, canUpgrade: false, canExportDate: nil,
+            upgradeStars: nil, transferStars: nil, canTransferDate: nil, canResaleDate: nil,
+            collectionIds: nil, prepaidUpgradeHash: nil, upgradeSeparate: false,
+            dropOriginalDetailsStars: nil, number: number, isRefunded: false, canCraftAt: nil
+        )
+    }
+}

@@ -813,4 +813,18 @@ for attribute in ("Pattern", "Backdrop"):
     if text.count(old) != 2:
         raise RuntimeError(f"{source}: expected two transitions for {attribute}")
     text = text.replace(old, f"while random{attribute}Index == previous{attribute}Index && self.preview{attribute}s.count > 1")
+replace(
+    """                playbackMode: .still(.start),
+                mode: .direct(cachePathPrefix: pathPrefix)
+            )
+            node.updateLayout(size: geom.iconSize)""",
+    """                playbackMode: (-915033 ... -915030).contains(file.fileId.id) ? .loop : .still(.start),
+                mode: .direct(cachePathPrefix: pathPrefix)
+            )
+            node.updateLayout(size: geom.iconSize)
+            if (-915033 ... -915030).contains(file.fileId.id) {
+                node.visibility = true
+                node.playLoop()
+            }"""
+)
 source.write_text(text, encoding="utf-8", newline="\n")

@@ -705,13 +705,11 @@ replace(
                     self.updated()
                     let account = self.context.account
                     self.upgradePreviewDisposable.add(freeMediaFileResourceInteractiveFetched(account: account, userLocation: .other, fileReference: .standalone(media: gift.file), resource: gift.file.resource).start())
-                    self.upgradePreviewDisposable.add((account.postbox.mediaBox.resourceData(gift.file.resource)
-                    |> filter { $0.complete }
-                    |> take(1)
-                    |> deliverOnMainQueue).start(next: { [weak self] resource in
+                    self.upgradePreviewDisposable.add((GlassgramLocalStarGiftStore.heartAnimationData(account: account, file: gift.file)
+                    |> deliverOnMainQueue).start(next: { [weak self] data in
                         guard let self else { return }
                         self.inProgress = false
-                        guard let data = try? Data(contentsOf: URL(fileURLWithPath: resource.path)),
+                        guard let data,
                               let heart = self.glassgramMakeHeartUpgrade(original: data) else {
                             self.updated()
                             return

@@ -39,6 +39,13 @@ extension GlassgramLocalStarGiftStore {
         )
     }
 
+    public static func heartAnimationData(account: Account, file: TelegramMediaFile) -> Signal<Data?, NoError> {
+        return account.postbox.mediaBox.resourceData(file.resource)
+        |> filter { $0.complete }
+        |> take(1)
+        |> map { try? Data(contentsOf: URL(fileURLWithPath: $0.path)) }
+    }
+
     public static func heartMedia(account: Account, data: Data, name: String, ext: String, id: Int64) -> TelegramMediaFile {
         let resource = LocalFileMediaResource(fileId: id)
         account.postbox.mediaBox.storeResourceData(resource.id, data: data)

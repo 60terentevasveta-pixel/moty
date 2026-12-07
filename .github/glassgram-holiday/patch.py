@@ -779,7 +779,14 @@ replace(
             let colors: [(String, CGFloat)] = [("Pink", 0), ("Blue", 0.65), ("Purple", 0.83), ("Gold", 0.22)]
             let previews = colors.enumerated().compactMap { index, color -> StarGift.UniqueGift.Attribute? in
                 guard let data = try? JSONSerialization.data(withJSONObject: recolor(animation, shift: color.1)) else { return nil }
-                let media = GlassgramLocalStarGiftStore.heartMedia(account: self.context.account, data: TGGZipData(data, 6), name: "Heart.tgs", ext: "tgs", id: -915030 - Int64(index))
+                let id = -915030 - Int64(index)
+                guard let instance = makeLottieInstance(data: data, fitzModifier: .none, colorReplacements: nil),
+                      let drawing = DrawingContext(size: CGSize(width: 192, height: 192), scale: 1.0, opaque: false, clear: true) else { return nil }
+                instance.renderFrame(with: instance.frameCount / 2, into: drawing.bytes.assumingMemoryBound(to: UInt8.self), width: Int32(drawing.scaledSize.width), height: Int32(drawing.scaledSize.height), bytesPerRow: Int32(drawing.bytesPerRow))
+                if let image = drawing.generateImage() {
+                    GiftCompositionComponent.glassgramSetHeartPreview(image, id: id)
+                }
+                let media = GlassgramLocalStarGiftStore.heartMedia(account: self.context.account, data: TGGZipData(data, 6), name: "Heart.tgs", ext: "tgs", id: id)
                 return .model(name: color.0, file: media, rarity: .permille(250), crafted: false)
             }
             guard previews.count == colors.count else { return nil }
@@ -798,12 +805,12 @@ replace(
     """                    let isLocalHeart = arguments.reference == nil && GlassgramLocalStarGiftStore.isCustomHeart(gift)
                     if !isLocalHeart && (arguments.canUpgrade || arguments.upgradeStars != nil || arguments.prepaidUpgradeHash != nil) {"""
 )
-replace("import TelegramCore\n", "import TelegramCore\nimport GZip\n")
+replace("import TelegramCore\n", "import TelegramCore\nimport GZip\nimport LottieBinding\n")
 source.write_text(text, encoding="utf-8", newline="\n")
 
 source = checkout / "submodules/TelegramUI/Components/Gifts/GiftViewScreen/BUILD"
 text = source.read_text(encoding="utf-8")
-replace('        "//submodules/TelegramCore",\n', '        "//submodules/TelegramCore",\n        "//submodules/GZip",\n')
+replace('        "//submodules/TelegramCore",\n', '        "//submodules/TelegramCore",\n        "//submodules/GZip",\n        "//submodules/LottieBinding",\n')
 source.write_text(text, encoding="utf-8", newline="\n")
 
 source = checkout / "submodules/TelegramUI/Components/Gifts/GiftAnimationComponent/Sources/GiftCompositionComponent.swift"
@@ -814,17 +821,33 @@ for attribute in ("Pattern", "Backdrop"):
         raise RuntimeError(f"{source}: expected two transitions for {attribute}")
     text = text.replace(old, f"while random{attribute}Index == previous{attribute}Index && self.preview{attribute}s.count > 1")
 replace(
-    """                playbackMode: .still(.start),
-                mode: .direct(cachePathPrefix: pathPrefix)
-            )
-            node.updateLayout(size: geom.iconSize)""",
-    """                playbackMode: (-915033 ... -915030).contains(file.fileId.id) ? .loop : .still(.start),
-                mode: .direct(cachePathPrefix: pathPrefix)
-            )
-            node.updateLayout(size: geom.iconSize)
-            if (-915033 ... -915030).contains(file.fileId.id) {
-                node.visibility = true
-                node.playLoop()
-            }"""
+    "public final class GiftCompositionComponent: Component {",
+    """public final class GiftCompositionComponent: Component {
+    private static let glassgramHeartPreviews = NSCache<NSNumber, UIImage>()
+
+    public static func glassgramSetHeartPreview(_ image: UIImage, id: Int64) {
+        self.glassgramHeartPreviews.setObject(image, forKey: NSNumber(value: id))
+    }
+
+    private static func glassgramAddHeartPreview(_ file: TelegramMediaFile, to view: UIView, size: CGSize) {
+        guard let image = self.glassgramHeartPreviews.object(forKey: NSNumber(value: file.fileId.id)) else { return }
+        let preview = UIImageView(image: image)
+        preview.frame = CGRect(origin: .zero, size: size)
+        preview.contentMode = .scaleAspectFit
+        preview.isUserInteractionEnabled = false
+        view.addSubview(preview)
+    }"""
+)
+replace(
+    "            wrapper.addSubview(host)",
+    "            wrapper.addSubview(host)\n            GiftCompositionComponent.glassgramAddHeartPreview(file, to: host, size: geom.iconSize)"
+)
+replace(
+    "                self.decelItemHosts.append(hostView)",
+    "                GiftCompositionComponent.glassgramAddHeartPreview(file, to: host, size: iconSize)\n                self.decelItemHosts.append(hostView)"
+)
+replace(
+    "                node.updateLayout(size: iconSize)\n                if animateTransition {",
+    "                node.updateLayout(size: iconSize)\n                GiftCompositionComponent.glassgramAddHeartPreview(file, to: node.view, size: iconSize)\n                if animateTransition {"
 )
 source.write_text(text, encoding="utf-8", newline="\n")

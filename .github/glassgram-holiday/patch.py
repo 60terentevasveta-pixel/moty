@@ -805,6 +805,23 @@ replace(
     """                    let isLocalHeart = arguments.reference == nil && GlassgramLocalStarGiftStore.isCustomHeart(gift)
                     if !isLocalHeart && (arguments.canUpgrade || arguments.upgradeStars != nil || arguments.prepaidUpgradeHash != nil) {"""
 )
+replace(
+    "            self.giftVariantsDisposable.set((self.context.engine.payments.getStarGiftUpgradeAttributes(giftId: gift.giftId)",
+    """            if let result = self.glassgramHeartResult, let preview = self.upgradePreview {
+                let attributes = preview.attributes + result.filter { !preview.attributes.contains($0) }
+                let variantsController = self.context.sharedContext.makeGiftUpgradeVariantsScreen(
+                    context: self.context,
+                    gift: gift,
+                    crafted: false,
+                    attributes: attributes,
+                    selectedAttributes: selectedAttributes,
+                    focusedAttribute: attribute
+                )
+                controller.push(variantsController)
+                return
+            }
+            self.giftVariantsDisposable.set((self.context.engine.payments.getStarGiftUpgradeAttributes(giftId: gift.giftId)"""
+)
 replace("import TelegramCore\n", "import TelegramCore\nimport GZip\nimport LottieBinding\n")
 source.write_text(text, encoding="utf-8", newline="\n")
 

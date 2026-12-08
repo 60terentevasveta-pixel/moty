@@ -903,4 +903,20 @@ replace(
     "                node.updateLayout(size: iconSize)\n                if animateTransition {",
     "                node.updateLayout(size: iconSize)\n                GiftCompositionComponent.glassgramAddHeartPreview(file, to: node.view, size: iconSize)\n                if animateTransition {"
 )
+replace(
+    """                if i < 4 {
+                    node.playOnce();
+                }""",
+    """                if i == 0 && file.fileId.id == -915005 {
+                    node.playbackMode = .loop
+                    node.playLoop()
+                } else if i < 4 {
+                    node.playOnce()
+                }"""
+)
+replace(
+    "            case let .unique(previewAttributesOpt, gift):",
+    """            case let .unique(previewAttributesOpt, gift):
+                loop = gift.slug.hasPrefix("glassgram-upgrade-heart-")"""
+)
 source.write_text(text, encoding="utf-8", newline="\n")

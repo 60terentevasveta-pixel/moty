@@ -334,7 +334,7 @@ replace(
         let stored = UserDefaults.standard.data(forKey: "glassgram.localGiftCollection.\\(self.context.account.peerId.toInt64())")
         let unique = stored.flatMap { try? JSONDecoder().decode([StarGift.UniqueGift].self, from: $0) } ?? []
         let generic = GlassgramLocalStarGiftStore.gifts(peerId: self.context.account.peerId)
-        let entries: [StarGift] = unique.map { .unique($0) } + generic.map { .generic($0) }
+        let entries: [StarGift] = unique.map { .unique(GlassgramLocalStarGiftStore.updatedHeart($0, account: self.context.account)) } + generic.map { .generic($0) }
         func glassgramCanUpgrade(_ gift: StarGift) -> Bool {
             if case let .generic(value) = gift { return value.upgradeStars != nil || GlassgramLocalStarGiftStore.isCustomHeart(value) }
             return false
@@ -692,7 +692,7 @@ replace(
 
 replace(
     "        func requestUpgradePreview() {",
-    """        private var glassgramHeartResult: [StarGift.UniqueGift.Attribute]?
+    """        fileprivate var glassgramHeartResult: [StarGift.UniqueGift.Attribute]?
 
         func requestUpgradePreview() {
             if let controller = self.getController() as? GiftViewScreen,
@@ -723,8 +723,8 @@ replace(
             }"""
 )
 replace(
-    "        private var glassgramHeartResult: [StarGift.UniqueGift.Attribute]?",
-    """        private var glassgramHeartResult: [StarGift.UniqueGift.Attribute]?
+    "        fileprivate var glassgramHeartResult: [StarGift.UniqueGift.Attribute]?",
+    """        fileprivate var glassgramHeartResult: [StarGift.UniqueGift.Attribute]?
 
         private func glassgramMakeHeartUpgrade(original: Data) -> (preview: [StarGift.UniqueGift.Attribute], result: [StarGift.UniqueGift.Attribute])? {
             func file(_ name: String, _ ext: String, _ id: Int64) -> TelegramMediaFile? {
@@ -732,10 +732,10 @@ replace(
                       let data = try? Data(contentsOf: url) else { return nil }
                 return GlassgramLocalStarGiftStore.heartMedia(account: self.context.account, data: data, name: url.lastPathComponent, ext: ext, id: id)
             }
-            guard let model = file("GlassgramHeartModel", "webm", -915001),
+            guard let model = GlassgramLocalStarGiftStore.luckyHeartMedia(account: self.context.account),
                   let pattern = file("GlassgramHeart4", "tgs", -915002) else { return nil }
-            let black: StarGift.UniqueGift.Attribute = .backdrop(name: "Black", id: 915001, innerColor: 0x191919, outerColor: 0x000000, patternColor: 0x494949, textColor: 0xffffff, rarity: .permille(2))
-            let hearts: StarGift.UniqueGift.Attribute = .pattern(name: "Heart", file: pattern, rarity: .permille(2))
+            let black: StarGift.UniqueGift.Attribute = .backdrop(name: "Black", id: 915001, innerColor: 0x191919, outerColor: 0x000000, patternColor: 0x494949, textColor: 0xffffff, rarity: .permille(10))
+            let hearts: StarGift.UniqueGift.Attribute = .pattern(name: "Heart", file: pattern, rarity: .permille(5))
             guard let diamond = file("GlassgramHeartDiamond", "tgs", -915003),
                   let spark = file("GlassgramHeartSpark", "tgs", -915004),
                   let json = TGGUnzipData(original, 5 * 1024 * 1024),
@@ -796,7 +796,7 @@ replace(
                 .backdrop(name: "Blue", id: 915003, innerColor: 0x4f8ac3, outerColor: 0x22396f, patternColor: 0xa8d8ff, textColor: 0xffffff, rarity: .permille(2)),
                 .backdrop(name: "Gold", id: 915004, innerColor: 0xac792d, outerColor: 0x563623, patternColor: 0xffdb9f, textColor: 0xffffff, rarity: .permille(2))
             ]
-            let result: StarGift.UniqueGift.Attribute = .model(name: "Heart", file: model, rarity: .permille(2), crafted: false)
+            let result: StarGift.UniqueGift.Attribute = .model(name: "Lucky heart", file: model, rarity: .permille(2), crafted: false)
             return (previews + patterns + backdrops, [result, hearts, black])
         }"""
 )
@@ -822,6 +822,38 @@ replace(
             }
             self.giftVariantsDisposable.set((self.context.engine.payments.getStarGiftUpgradeAttributes(giftId: gift.giftId)"""
 )
+replace(
+    "public class GiftViewScreen: ViewControllerComponentContainer {",
+    """private struct GlassgramHeartVariantIcon: Component {
+    let image: UIImage
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        return lhs.image === rhs.image
+    }
+
+    func makeView() -> UIImageView {
+        let view = UIImageView()
+        view.contentMode = .scaleAspectFit
+        return view
+    }
+
+    func update(view: UIImageView, availableSize: CGSize, state: EmptyComponentState, environment: Environment<Empty>, transition: ComponentTransition) -> CGSize {
+        view.image = self.image
+        return CGSize(width: 19, height: 19)
+    }
+}
+
+public class GiftViewScreen: ViewControllerComponentContainer {"""
+)
+for index in range(1, 4):
+    old = f'AnyComponentWithIdentity(id: "icon{index}", component: AnyComponent('
+    start = text.index(old)
+    end = text.index('                                    )),', start)
+    content = text[start:end]
+    if f'subject: variant{index}' not in content:
+        raise RuntimeError(f"{source}: expected gift variant {index}")
+    content = content.replace(old, f'AnyComponentWithIdentity(id: "icon{index}", component: (state.glassgramHeartResult == nil ? nil : GiftCompositionComponent.glassgramHeartPreview(id: {-915029-index})).map {{ AnyComponent(GlassgramHeartVariantIcon(image: $0)) }} ?? AnyComponent(')
+    text = text[:start] + content + text[end:]
 replace("import TelegramCore\n", "import TelegramCore\nimport GZip\nimport LottieBinding\n")
 source.write_text(text, encoding="utf-8", newline="\n")
 
@@ -846,8 +878,12 @@ replace(
         self.glassgramHeartPreviews.setObject(image, forKey: NSNumber(value: id))
     }
 
+    public static func glassgramHeartPreview(id: Int64) -> UIImage? {
+        return self.glassgramHeartPreviews.object(forKey: NSNumber(value: id))
+    }
+
     private static func glassgramAddHeartPreview(_ file: TelegramMediaFile, to view: UIView, size: CGSize) {
-        guard let image = self.glassgramHeartPreviews.object(forKey: NSNumber(value: file.fileId.id)) else { return }
+        guard let image = self.glassgramHeartPreview(id: file.fileId.id) else { return }
         let preview = UIImageView(image: image)
         preview.frame = CGRect(origin: .zero, size: size)
         preview.contentMode = .scaleAspectFit

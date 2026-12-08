@@ -60,6 +60,38 @@ extension GlassgramLocalStarGiftStore {
         )
     }
 
+    public static func luckyHeartMedia(account: Account) -> TelegramMediaFile? {
+        guard let url = Bundle.main.url(forResource: "GlassgramHeartModel", withExtension: "tgs"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return self.heartMedia(account: account, data: data, name: url.lastPathComponent, ext: "tgs", id: -915005)
+    }
+
+    public static func updatedHeart(_ gift: StarGift.UniqueGift, account: Account) -> StarGift.UniqueGift {
+        guard gift.slug.hasPrefix("glassgram-upgrade-heart-"), gift.title != "Heart" || gift.attributes.contains(where: {
+            if case let .model(name, _, _, _) = $0 { return name != "Lucky heart" }
+            return false
+        }), let model = self.luckyHeartMedia(account: account) else { return gift }
+        let attributes: [StarGift.UniqueGift.Attribute] = gift.attributes.map { attribute in
+            switch attribute {
+            case .model:
+                return .model(name: "Lucky heart", file: model, rarity: .permille(2), crafted: false)
+            case let .backdrop(name, id, inner, outer, pattern, text, _):
+                return .backdrop(name: name, id: id, innerColor: inner, outerColor: outer, patternColor: pattern, textColor: text, rarity: .permille(10))
+            case let .pattern(name, file, _):
+                return .pattern(name: name, file: file, rarity: .permille(5))
+            default:
+                return attribute
+            }
+        }
+        return StarGift.UniqueGift(
+            id: gift.id, giftId: gift.giftId, title: "Heart", number: gift.number, slug: gift.slug,
+            owner: gift.owner, attributes: attributes, availability: gift.availability,
+            giftAddress: nil, resellAmounts: nil, resellForTonOnly: false, releasedBy: gift.releasedBy,
+            valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [],
+            themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: nil
+        )
+    }
+
     public static func isCustomHeart(_ gift: StarGift.Gift) -> Bool {
         return gift.id == 5170145012310081615 && gift.price == 15
     }
@@ -96,7 +128,7 @@ extension GlassgramLocalStarGiftStore {
             number = number == upperBound ? 1 : number + 1
         }
         let unique = StarGift.UniqueGift(
-            id: id, giftId: gift.id, title: gift.title ?? "Подарок за звёзды", number: number,
+            id: id, giftId: gift.id, title: isHeart ? "Heart" : (gift.title ?? "Подарок за звёзды"), number: number,
             slug: (isHeart ? "glassgram-upgrade-heart-" : "glassgram-upgrade-") + UUID().uuidString, owner: .name(ownerName),
             attributes: [model, pattern, background],
             availability: .init(issued: isHeart ? 1 : 0, total: upperBound),

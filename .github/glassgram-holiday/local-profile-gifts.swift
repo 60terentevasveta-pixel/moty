@@ -7,15 +7,17 @@ import TextFormat
 
 final class GlassgramLocalGiftCollectionController: UITableViewController {
     private let context: AccountContext
+    private let peerId: EnginePeer.Id
     private let storageKey: String
     private var gifts: [StarGift.UniqueGift]
     private var regularGifts: [StarGift.Gift] = []
     private let lookup = MetaDisposable()
     private lazy var addButton = UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(addGift))
 
-    init(context: AccountContext) {
+    init(context: AccountContext, peerId: EnginePeer.Id) {
         self.context = context
-        let storageKey = "glassgram.localGiftCollection.\(context.account.peerId.toInt64())"
+        self.peerId = peerId
+        let storageKey = GlassgramLocalStarGiftStore.collectionKey(peerId: peerId, accountId: context.account.peerId)
         self.storageKey = storageKey
         if let data = UserDefaults.standard.data(forKey: storageKey) {
             self.gifts = (try? JSONDecoder().decode([StarGift.UniqueGift].self, from: data)) ?? []
@@ -48,7 +50,7 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
     private func reloadCollection() {
         let data = UserDefaults.standard.data(forKey: self.storageKey)
         self.gifts = data.flatMap { try? JSONDecoder().decode([StarGift.UniqueGift].self, from: $0) } ?? []
-        self.regularGifts = GlassgramLocalStarGiftStore.gifts(peerId: self.context.account.peerId)
+        self.regularGifts = GlassgramLocalStarGiftStore.gifts(peerId: self.peerId, accountId: self.context.account.peerId)
         self.refreshEmptyState()
         self.tableView.reloadData()
     }
@@ -74,7 +76,7 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
         let menu = UIAlertController(title: "Добавить подарок", message: nil, preferredStyle: .alert)
         menu.addAction(UIAlertAction(title: "Подарки за звёзды", style: .default) { [weak self] _ in
             guard let self else { return }
-            self.navigationController?.pushViewController(GlassgramStarsCatalogController(context: self.context), animated: true)
+            self.navigationController?.pushViewController(GlassgramStarsCatalogController(context: self.context, peerId: self.peerId), animated: true)
         })
         menu.addAction(UIAlertAction(title: "Коллекционный по ссылке", style: .default) { [weak self] _ in
             DispatchQueue.main.async { self?.addCollectibleGift() }
@@ -172,7 +174,7 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
         let action = UIContextualAction(style: .destructive, title: "Удалить") { [weak self] _, _, completion in
             guard let self else { completion(false); return }
             if let regular {
-                guard GlassgramLocalStarGiftStore.remove(regular, peerId: self.context.account.peerId) else {
+                guard GlassgramLocalStarGiftStore.remove(regular, peerId: self.peerId, accountId: self.context.account.peerId) else {
                     completion(false)
                     return
                 }

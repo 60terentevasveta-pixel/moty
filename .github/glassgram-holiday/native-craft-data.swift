@@ -20,12 +20,14 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
     private let context: AccountContext
     private let collection: Int64
     private let key: String
+    private let ownerName: String?
     private let statePromise = Promise<CraftGiftsContext.State>()
 
-    init(context: AccountContext, collection: Int64) {
+    init(context: AccountContext, collection: Int64, peerId: EnginePeer.Id, ownerName: String?) {
         self.context = context
         self.collection = collection
-        self.key = "glassgram.localGiftCollection.\(context.account.peerId.toInt64())"
+        self.key = GlassgramLocalStarGiftStore.collectionKey(peerId: peerId, accountId: context.account.peerId)
+        self.ownerName = ownerName
         DispatchQueue.main.async { [weak self] in self?.reload() }
     }
 
@@ -89,7 +91,7 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
             }
             let result = StarGift.UniqueGift(
                 id: base.id, giftId: base.giftId, title: base.title, number: base.number,
-                slug: "glassgram-craft-\(UUID().uuidString)", owner: nil, attributes: [model] + rest,
+                slug: "glassgram-craft-\(UUID().uuidString)", owner: self.ownerName.map { .name($0) }, attributes: [model] + rest,
                 availability: base.availability, giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
                 releasedBy: base.releasedBy, valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil,
                 flags: [], themePeerId: nil, peerColor: nil, hostPeerId: nil,

@@ -7,11 +7,13 @@ import TextFormat
 
 final class GlassgramStarsCatalogController: UITableViewController {
     private let context: AccountContext
+    private let peerId: EnginePeer.Id
     private var gifts: [StarGift.Gift] = []
     private let subscriptions = DisposableSet()
 
-    init(context: AccountContext) {
+    init(context: AccountContext, peerId: EnginePeer.Id) {
         self.context = context
+        self.peerId = peerId
         super.init(style: .insetGrouped)
     }
 
@@ -50,7 +52,7 @@ final class GlassgramStarsCatalogController: UITableViewController {
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "starGift", for: indexPath) as! GlassgramStarsCatalogCell
         let gift = self.gifts[indexPath.row]
-        let added = GlassgramLocalStarGiftStore.gifts(peerId: self.context.account.peerId).contains { $0.id == gift.id }
+        let added = GlassgramLocalStarGiftStore.gifts(peerId: self.peerId, accountId: self.context.account.peerId).contains { $0.id == gift.id }
         cell.configure(gift, context: self.context, added: added)
         return cell
     }
@@ -58,7 +60,7 @@ final class GlassgramStarsCatalogController: UITableViewController {
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         let gift = self.gifts[indexPath.row]
-        if GlassgramLocalStarGiftStore.add(gift, peerId: self.context.account.peerId) {
+        if GlassgramLocalStarGiftStore.add(gift, peerId: self.peerId, accountId: self.context.account.peerId) {
             tableView.reloadRows(at: [indexPath], with: .none)
         }
     }

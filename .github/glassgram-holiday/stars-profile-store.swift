@@ -1,29 +1,40 @@
 public enum GlassgramLocalStarGiftStore {
-    private static func key(_ peerId: EnginePeer.Id) -> String {
-        return "glassgram.localStarGifts.\(peerId.toInt64())"
+    private static func scope(peerId: EnginePeer.Id, accountId: EnginePeer.Id?) -> String {
+        if let accountId, accountId != peerId {
+            return "\(accountId.toInt64()).profile.\(peerId.toInt64())"
+        }
+        return "\(peerId.toInt64())"
     }
 
-    public static func gifts(peerId: EnginePeer.Id) -> [StarGift.Gift] {
-        guard let data = UserDefaults.standard.data(forKey: self.key(peerId)) else { return [] }
+    private static func key(_ peerId: EnginePeer.Id, accountId: EnginePeer.Id?) -> String {
+        return "glassgram.localStarGifts." + self.scope(peerId: peerId, accountId: accountId)
+    }
+
+    public static func collectionKey(peerId: EnginePeer.Id, accountId: EnginePeer.Id) -> String {
+        return "glassgram.localGiftCollection." + self.scope(peerId: peerId, accountId: accountId)
+    }
+
+    public static func gifts(peerId: EnginePeer.Id, accountId: EnginePeer.Id? = nil) -> [StarGift.Gift] {
+        guard let data = UserDefaults.standard.data(forKey: self.key(peerId, accountId: accountId)) else { return [] }
         return (try? JSONDecoder().decode([StarGift.Gift].self, from: data)) ?? []
     }
 
     @discardableResult
-    public static func add(_ gift: StarGift.Gift, peerId: EnginePeer.Id) -> Bool {
-        let previous = self.gifts(peerId: peerId)
+    public static func add(_ gift: StarGift.Gift, peerId: EnginePeer.Id, accountId: EnginePeer.Id? = nil) -> Bool {
+        let previous = self.gifts(peerId: peerId, accountId: accountId)
         if previous.contains(where: { $0.id == gift.id }) { return true }
         guard let data = try? JSONEncoder().encode([gift] + previous) else { return false }
-        UserDefaults.standard.set(data, forKey: self.key(peerId))
+        UserDefaults.standard.set(data, forKey: self.key(peerId, accountId: accountId))
         NotificationCenter.default.post(name: Notification.Name("GlassgramLocalGiftCollectionChanged"), object: nil)
         return true
     }
 }
 
 extension GlassgramLocalStarGiftStore {
-    public static func remove(_ gift: StarGift.Gift, peerId: EnginePeer.Id) -> Bool {
-        let remaining = self.gifts(peerId: peerId).filter { $0.id != gift.id }
+    public static func remove(_ gift: StarGift.Gift, peerId: EnginePeer.Id, accountId: EnginePeer.Id? = nil) -> Bool {
+        let remaining = self.gifts(peerId: peerId, accountId: accountId).filter { $0.id != gift.id }
         guard let data = try? JSONEncoder().encode(remaining) else { return false }
-        UserDefaults.standard.set(data, forKey: self.key(peerId))
+        UserDefaults.standard.set(data, forKey: self.key(peerId, accountId: accountId))
         NotificationCenter.default.post(name: Notification.Name("GlassgramLocalGiftCollectionChanged"), object: nil)
         return true
     }
@@ -99,10 +110,11 @@ extension GlassgramLocalStarGiftStore {
     public static func upgrade(
         _ gift: StarGift.Gift,
         peerId: EnginePeer.Id,
+        accountId: EnginePeer.Id,
         ownerName: String,
         attributes: [StarGift.UniqueGift.Attribute]
     ) -> ProfileGiftsContext.State.StarGift? {
-        let regular = self.gifts(peerId: peerId)
+        let regular = self.gifts(peerId: peerId, accountId: accountId)
         guard regular.contains(where: { $0.id == gift.id }), (gift.upgradeStars != nil || self.isCustomHeart(gift)) else { return nil }
 
         let models = attributes.filter {
@@ -115,7 +127,7 @@ extension GlassgramLocalStarGiftStore {
               let background = backgrounds.randomElement() else { return nil }
 
         let defaults = UserDefaults.standard
-        let collectibleKey = "glassgram.localGiftCollection.\(peerId.toInt64())"
+        let collectibleKey = self.collectionKey(peerId: peerId, accountId: accountId)
         let oldData = defaults.data(forKey: collectibleKey)
         let previous = oldData.flatMap { try? JSONDecoder().decode([StarGift.UniqueGift].self, from: $0) } ?? []
         let id = Int64.random(in: Int64.min ... -1)
@@ -139,7 +151,7 @@ extension GlassgramLocalStarGiftStore {
         guard let remainingData = try? JSONEncoder().encode(regular.filter { $0.id != gift.id }),
               let collectibleData = try? JSONEncoder().encode([unique] + previous) else { return nil }
         defaults.set(collectibleData, forKey: collectibleKey)
-        defaults.set(remainingData, forKey: self.key(peerId))
+        defaults.set(remainingData, forKey: self.key(peerId, accountId: accountId))
         NotificationCenter.default.post(name: Notification.Name("GlassgramLocalGiftCollectionChanged"), object: nil)
         return ProfileGiftsContext.State.StarGift(
             gift: .unique(unique), reference: nil, fromPeer: nil, date: 0,

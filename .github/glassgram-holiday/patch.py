@@ -263,10 +263,10 @@ replace(start, start.replace("let items", "var items"))
 start = text.index("            var items = self.isSettings ? settingsItems(")
 end = text.index("\n", start)
 profile_entry = """
-            if self.isMyProfile && self.peerId == self.context.account.peerId {
+            if self.peerId.namespace == Namespaces.Peer.CloudUser, self.data?.profileGiftsContext != nil {
                 let collectionItem = PeerInfoScreenActionItem(id: "glassgramLocalGifts", text: "Добавить подарки") { [weak self] in
                     guard let self, let controller = self.controller else { return }
-                    let collection = GlassgramLocalGiftCollectionController(context: self.context)
+                    let collection = GlassgramLocalGiftCollectionController(context: self.context, peerId: self.peerId)
                     let navigation = UINavigationController(rootViewController: collection)
                     navigation.modalPresentationStyle = .pageSheet
                     controller.present(navigation, animated: true)
@@ -303,7 +303,7 @@ text = source.read_text(encoding="utf-8")
 replace(
     "        super.init(frame: .zero)\n",
     """        super.init(frame: .zero)
-        if peerId == context.account.peerId, !canSelect {
+        if peerId.namespace == Namespaces.Peer.CloudUser, !canSelect {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(self.glassgramRefreshGiftGrid),
                 name: Notification.Name("GlassgramLocalGiftCollectionChanged"), object: nil
@@ -326,14 +326,15 @@ replace(
     }
 
     private func glassgramLocalProfileGifts() -> [ProfileGiftsContext.State.StarGift] {
-        guard self.peerId == self.context.account.peerId,
+        guard self.peerId.namespace == Namespaces.Peer.CloudUser,
               !self.canSelect, !self.isCollection, !self.isReordering,
               self.profileGifts.currentState?.filter == .All else {
             return []
         }
-        let stored = UserDefaults.standard.data(forKey: "glassgram.localGiftCollection.\\(self.context.account.peerId.toInt64())")
+        let storageKey = GlassgramLocalStarGiftStore.collectionKey(peerId: self.peerId, accountId: self.context.account.peerId)
+        let stored = UserDefaults.standard.data(forKey: storageKey)
         let unique = stored.flatMap { try? JSONDecoder().decode([StarGift.UniqueGift].self, from: $0) } ?? []
-        let generic = GlassgramLocalStarGiftStore.gifts(peerId: self.context.account.peerId)
+        let generic = GlassgramLocalStarGiftStore.gifts(peerId: self.peerId, accountId: self.context.account.peerId)
         let entries: [StarGift] = unique.map { .unique(GlassgramLocalStarGiftStore.updatedHeart($0, account: self.context.account)) } + generic.map { .generic($0) }
         func glassgramCanUpgrade(_ gift: StarGift) -> Bool {
             if case let .generic(value) = gift { return value.upgradeStars != nil || GlassgramLocalStarGiftStore.isCustomHeart(value) }
@@ -376,7 +377,7 @@ replace(
 )
 replace(
     '                let stableId = product.reference?.stringValue ?? "\\(index)"\n',
-    '                let stableId = isLocalGift ? "glassgram-local" : (product.reference?.stringValue ?? "\\(index)")\n'
+    '                let stableId = isLocalGift ? "glassgram-local-\\(index)" : (product.reference?.stringValue ?? "\\(index)")\n'
 )
 replace(
     """                                if self.canSelect {
@@ -395,11 +396,12 @@ replace(
     "    @objc private func glassgramRefreshGiftGrid() {\n",
     """    private func glassgramOpenLocalGift(_ product: ProfileGiftsContext.State.StarGift) {
         let accountId = self.context.account.peerId
-        let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: accountId))
+        let peerId = self.peerId
+        let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
         |> take(1)
         |> deliverOnMainQueue).startStandalone(next: { [weak self] peer in
             guard let self, let parent = self.parentController else { return }
-            let owner = peer?.compactDisplayTitle ?? "Вы"
+            let owner = peer?.compactDisplayTitle ?? (peerId == accountId ? "Вы" : "Профиль")
             switch product.gift {
             case let .unique(gift):
                 let shownGift = GlassgramLocalStarGiftStore.displayGift(gift, ownerName: owner)
@@ -408,15 +410,15 @@ replace(
                     detail.glassgramCraftAction = { [weak self, weak detail, weak parent] in
                         guard let self, let parent else { return }
                         detail?.dismissAnimated()
-                        parent.push(GiftCraftScreen(context: self.context, gift: gift, profileGiftsContext: nil, glassgramLocal: true))
+                        parent.push(GiftCraftScreen(context: self.context, gift: gift, profileGiftsContext: nil, glassgramLocal: true, glassgramLocalPeerId: peerId, glassgramLocalOwnerName: owner))
                     }
                 }
                 parent.push(detail)
             case let .generic(gift):
-                let detail = GiftViewScreen(context: self.context, subject: .profileGift(accountId, product))
+                let detail = GiftViewScreen(context: self.context, subject: .profileGift(peerId, product))
                 if gift.upgradeStars != nil || GlassgramLocalStarGiftStore.isCustomHeart(gift) {
                     detail.glassgramLocalUpgrade = { attributes in
-                        return GlassgramLocalStarGiftStore.upgrade(gift, peerId: accountId, ownerName: owner, attributes: attributes)
+                        return GlassgramLocalStarGiftStore.upgrade(gift, peerId: peerId, accountId: accountId, ownerName: owner, attributes: attributes)
                     }
                 }
                 parent.push(detail)
@@ -447,13 +449,13 @@ text = source.read_text(encoding="utf-8")
 text = text.replace("craftContext: CraftGiftsContext", "craftContext: any GlassgramGiftCraftDataSource")
 replace(
     "        profileGiftsContext: ProfileGiftsContext?\n    ) {\n",
-    "        profileGiftsContext: ProfileGiftsContext?,\n        glassgramLocal: Bool = false\n    ) {\n"
+    "        profileGiftsContext: ProfileGiftsContext?,\n        glassgramLocal: Bool = false,\n        glassgramLocalPeerId: EnginePeer.Id? = nil,\n        glassgramLocalOwnerName: String? = nil\n    ) {\n"
 )
 replace(
     "        let craftContext = CraftGiftsContext(account: context.account, giftId: gift.giftId)\n",
     """        let craftContext: any GlassgramGiftCraftDataSource
         if glassgramLocal {
-            craftContext = GlassgramLocalGiftCraftDataSource(context: context, collection: gift.giftId)
+            craftContext = GlassgramLocalGiftCraftDataSource(context: context, collection: gift.giftId, peerId: glassgramLocalPeerId ?? context.account.peerId, ownerName: glassgramLocalOwnerName)
         } else {
             craftContext = CraftGiftsContext(account: context.account, giftId: gift.giftId)
         }

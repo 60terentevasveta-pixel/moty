@@ -62,6 +62,11 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         guard (1...4).contains(slugs.count), slugs.count == references.count else {
             return .fail(.unavailable)
         }
+        let selected = self.collectionGifts().filter { slugs.contains($0.slug) && self.canUse($0) }
+        if selected.count == 4, selected.allSatisfy({ $0.title.caseInsensitiveCompare("Toy Bear") == .orderedSame }) {
+            guard let attributes = self.grinchAttributes() else { return .fail(.unavailable) }
+            return self.finishCraft(slugs: slugs, attributes: attributes, title: "Love bear")
+        }
         let attributes = self.context.engine.payments.getStarGiftUpgradeAttributes(giftId: self.collection)
         let availableModels = Signal<[StarGift.UniqueGift.Attribute], NoError> { subscriber in
             var models: [StarGift.UniqueGift.Attribute] = []
@@ -81,29 +86,46 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         |> castError(CraftStarGiftError.self)
         |> mapToSignal { [weak self] models -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError> in
             guard let self else { return .fail(.unavailable) }
-            let gifts = self.collectionGifts()
-            let inputs = gifts.filter { slugs.contains($0.slug) && self.canUse($0) }
-            guard inputs.count == slugs.count, let base = inputs.first else { return .fail(.unavailable) }
-            guard let model = models.randomElement() else { return .fail(.unavailable) }
-            let rest = base.attributes.filter {
-                if case .model = $0 { return false }
-                return true
+            guard let model = models.randomElement(), let base = self.collectionGifts().first(where: { slugs.contains($0.slug) && self.canUse($0) }) else {
+                return .fail(.unavailable)
             }
-            let result = StarGift.UniqueGift(
-                id: base.id, giftId: base.giftId, title: base.title, number: base.number,
-                slug: "glassgram-craft-\(UUID().uuidString)", owner: self.ownerName.map { .name($0) }, attributes: [model] + rest,
-                availability: base.availability, giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
-                releasedBy: base.releasedBy, valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil,
-                flags: [], themePeerId: nil, peerColor: nil, hostPeerId: nil,
-                minOfferStars: nil, craftChancePermille: 0
-            )
-            guard let data = try? JSONEncoder().encode([result] + gifts.filter { !slugs.contains($0.slug) }) else {
-                return .fail(.generic)
-            }
-            UserDefaults.standard.set(data, forKey: self.key)
-            NotificationCenter.default.post(name: Notification.Name("GlassgramLocalGiftCollectionChanged"), object: nil)
-            return .single(self.profileGift(result, reference: nil))
+            return self.finishCraft(slugs: slugs, attributes: [model] + base.attributes.filter { $0.attributeType != .model })
         }
+    }
+
+    private func grinchAttributes() -> [StarGift.UniqueGift.Attribute]? {
+        func animation(_ name: String, id: Int64) -> TelegramMediaFile? {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "tgs"),
+                  let data = try? Data(contentsOf: url) else { return nil }
+            return GlassgramLocalStarGiftStore.heartMedia(account: self.context.account, data: data, name: url.lastPathComponent, ext: "tgs", id: id)
+        }
+        guard let grinch = animation("GlassgramGrinch", id: -915040),
+              let hat = animation("GlassgramSantaHat", id: -915041) else { return nil }
+        return [
+            .model(name: "Grinch", file: grinch, rarity: .rare, crafted: true),
+            .backdrop(name: "Black", id: 915001, innerColor: 0x191919, outerColor: 0x000000, patternColor: 0x494949, textColor: 0xffffff, rarity: .permille(10)),
+            .pattern(name: "Santa Hat", file: hat, rarity: .permille(5))
+        ]
+    }
+
+    private func finishCraft(slugs: Set<String>, attributes: [StarGift.UniqueGift.Attribute], title: String? = nil) -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError> {
+        let gifts = self.collectionGifts()
+        let inputs = gifts.filter { slugs.contains($0.slug) && self.canUse($0) }
+        guard inputs.count == slugs.count, let base = inputs.first else { return .fail(.unavailable) }
+        let result = StarGift.UniqueGift(
+            id: base.id, giftId: base.giftId, title: title ?? base.title, number: base.number,
+            slug: "glassgram-craft-\(UUID().uuidString)", owner: self.ownerName.map { .name($0) }, attributes: attributes,
+            availability: base.availability, giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
+            releasedBy: base.releasedBy, valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil,
+            flags: [], themePeerId: nil, peerColor: nil, hostPeerId: nil,
+            minOfferStars: nil, craftChancePermille: 0
+        )
+        guard let data = try? JSONEncoder().encode([result] + gifts.filter { !slugs.contains($0.slug) }) else {
+            return .fail(.generic)
+        }
+        UserDefaults.standard.set(data, forKey: self.key)
+        NotificationCenter.default.post(name: Notification.Name("GlassgramLocalGiftCollectionChanged"), object: nil)
+        return .single(self.profileGift(result, reference: nil))
     }
 
     private func profileGift(_ gift: StarGift.UniqueGift, reference: StarGiftReference?) -> ProfileGiftsContext.State.StarGift {

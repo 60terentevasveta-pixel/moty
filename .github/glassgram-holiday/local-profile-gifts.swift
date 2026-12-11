@@ -33,7 +33,7 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        self.title = "Локальная коллекция"
+        self.title = "Коллекция подарков"
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(close))
         self.navigationItem.rightBarButtonItem = self.addButton
         self.tableView.register(GlassgramLocalGiftCell.self, forCellReuseIdentifier: "gift")
@@ -77,10 +77,6 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
         menu.addAction(UIAlertAction(title: "Подарки за звёзды", style: .default) { [weak self] _ in
             guard let self else { return }
             self.navigationController?.pushViewController(GlassgramStarsCatalogController(context: self.context, peerId: self.peerId), animated: true)
-        })
-        menu.addAction(UIAlertAction(title: "Мишки для Love bear", style: .default) { [weak self] _ in
-            guard let self else { return }
-            self.navigationController?.pushViewController(GlassgramBearPicker(context: self.context, key: self.storageKey), animated: true)
         })
         menu.addAction(UIAlertAction(title: "Коллекционный по ссылке", style: .default) { [weak self] _ in
             DispatchQueue.main.async { self?.addCollectibleGift() }
@@ -142,7 +138,7 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
     }
 
     private func showNotice(_ text: String) {
-        let alert = UIAlertController(title: "Локальная коллекция", message: text, preferredStyle: .alert)
+        let alert = UIAlertController(title: "Коллекция подарков", message: text, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "ОК", style: .default))
         self.present(alert, animated: true)
     }

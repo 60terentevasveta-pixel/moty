@@ -106,7 +106,7 @@ replace(
         let controller = textAlertController(
             context: item.context,
             title: item.presentationData.strings.Notification_StarGift_View,
-            text: "Этот подарок показан в локальном режиме.",
+            text: "Этот подарок виден только на этом устройстве.",
             actions: [TextAlertAction(type: .defaultAction, title: item.presentationData.strings.Common_OK, action: {})]
         )
         item.controllerInteraction.presentController(controller, nil)
@@ -222,7 +222,7 @@ for index in range(1, 12):
     name = f"GlassgramHoliday{index}.tgs"
     shutil.copyfile(assets / name, resources / name)
 
-for asset in [*assets.glob("GlassgramHeart*"), assets / "GlassgramGrinch.tgs", assets / "GlassgramSantaHat.tgs"]:
+for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), assets / "GlassgramGrinch.tgs", assets / "GlassgramSantaHat.tgs"]:
     shutil.copyfile(asset, resources / asset.name)
 
 source = checkout / "submodules/TelegramUI/Sources/ChatControllerNode.swift"
@@ -471,7 +471,7 @@ replace(
 )
 replace(
     "string: environment.strings.Gift_Craft_Title,",
-    'string: component.craftContext.isLocal ? "Локальный крафт" : environment.strings.Gift_Craft_Title,'
+    'string: component.craftContext.isLocal ? "Создание подарка" : environment.strings.Gift_Craft_Title,'
 )
 replace(
     "            let craftAnotherGift = { [weak navigationController] in\n                guard let navigationController else {",
@@ -488,7 +488,7 @@ replace(
                                             state.inProgress = false
                                             state.updated(transition: .immediate)
                                             if let controller = controller() {
-                                                let alert = UIAlertController(title: "Локальный крафт", message: "Telegram не вернул крафтовые модели этой коллекции. Подарки остались в профиле.", preferredStyle: .alert)
+                                                let alert = UIAlertController(title: "Создание подарка", message: "Telegram не вернул крафтовые модели этой коллекции. Подарки остались в профиле.", preferredStyle: .alert)
                                                 alert.addAction(UIAlertAction(title: "ОК", style: .default))
                                                 controller.present(alert, animated: true)
                                             }
@@ -578,7 +578,7 @@ replace(
                     content: .icon("Peer Info/Gifts/AddToCollection"),
                     action: {
                         guard let current = controller(), GlassgramLocalStarGiftStore.add(gift, peerId: component.context.account.peerId) else { return }
-                        let alert = UIAlertController(title: "Добавлено в локальный профиль", message: nil, preferredStyle: .alert)
+                        let alert = UIAlertController(title: "Добавлено в профиль", message: nil, preferredStyle: .alert)
                         alert.addAction(UIAlertAction(title: "ОК", style: .default))
                         current.present(alert, animated: true)
                     }

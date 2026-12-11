@@ -5,7 +5,7 @@
         let strings = self.chatPresentationInterfaceState.strings
         controller.present(textAlertController(
             context: self.context,
-            title: "Локальные подарки",
+            title: "Подарки",
             text: text,
             actions: [TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})]
         ), in: .window(.root))

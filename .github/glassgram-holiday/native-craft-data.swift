@@ -63,7 +63,8 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
             return .fail(.unavailable)
         }
         let selected = self.collectionGifts().filter { slugs.contains($0.slug) && self.canUse($0) }
-        if selected.count == 4, selected.allSatisfy({ $0.slug.hasPrefix("glassgram-bear-") }) || selected.allSatisfy({ $0.title.caseInsensitiveCompare("Toy Bear") == .orderedSame }) {
+        let seasonalSet: Set<String> = ["glassgram-seasonal-Patrick", "glassgram-seasonal-Halloween", "glassgram-seasonal-Santa", "glassgram-seasonal-Valentine"]
+        if selected.count == 4, slugs == seasonalSet || selected.allSatisfy({ $0.slug.hasPrefix("glassgram-bear-") }) || selected.allSatisfy({ $0.title.caseInsensitiveCompare("Toy Bear") == .orderedSame }) {
             guard let attributes = self.grinchAttributes() else { return .fail(.unavailable) }
             return self.finishCraft(slugs: slugs, attributes: attributes, title: "Love bear")
         }

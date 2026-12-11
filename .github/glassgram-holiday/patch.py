@@ -363,7 +363,11 @@ replace(
     """        guard let serverGifts = self.starsProducts, let params = self.currentParams else {
             return 0.0
         }
-        let starsProducts = serverGifts + self.glassgramLocalProfileGifts()
+        let localGifts = self.glassgramLocalProfileGifts()
+        let pinned = localGifts.isEmpty ? [] : serverGifts.filter { $0.pinnedToTop }
+        let otherGifts = localGifts.isEmpty ? serverGifts : serverGifts.filter { !$0.pinnedToTop }
+        let starsProducts = pinned + localGifts + otherGifts
+        let localRange = pinned.count ..< (pinned.count + localGifts.count)
 """
 )
 replace(
@@ -371,7 +375,7 @@ replace(
             var isVisible = false
 """,
     """        for product in starsProducts {
-            let isLocalGift = Int(index) >= serverGifts.count
+            let isLocalGift = localRange.contains(Int(index))
             var isVisible = false
 """
 )
@@ -958,5 +962,20 @@ replace(
     "                    stickerViews.append(itemView)",
     """                    itemView.isHidden = isFigure && index == 3
                     stickerViews.append(itemView)"""
+)
+replace(
+    "        private let backgroundView = GlassBackgroundView()",
+    "        private let backgroundView = GlassBackgroundView()\n        private let slotContentView = UIView()"
+)
+replace(
+    "            self.addSubview(self.backgroundView)",
+    "            self.addSubview(self.backgroundView)\n            self.addSubview(self.slotContentView)"
+)
+text = text.replace("self.backgroundView.contentView", "self.slotContentView")
+replace(
+    "            transition.setFrame(view: self.backgroundView, frame: backgroundFrame)",
+    """            transition.setFrame(view: self.backgroundView, frame: backgroundFrame)
+            transition.setFrame(view: self.slotContentView, frame: backgroundFrame)
+            self.backgroundView.isHidden = component.gift != nil"""
 )
 source.write_text(text, encoding="utf-8", newline="\n")

@@ -18,6 +18,7 @@ extension CraftGiftsContext: GlassgramGiftCraftDataSource {
 final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
     let isLocal = true
     private let context: AccountContext
+    private let peerId: EnginePeer.Id
     private let collection: Int64
     private let key: String
     private let ownerName: String?
@@ -25,6 +26,7 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
 
     init(context: AccountContext, collection: Int64, peerId: EnginePeer.Id, ownerName: String?) {
         self.context = context
+        self.peerId = peerId
         self.collection = collection
         self.key = GlassgramLocalStarGiftStore.collectionKey(peerId: peerId, accountId: context.account.peerId)
         self.ownerName = ownerName
@@ -36,7 +38,13 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
     func loadMore() {}
 
     func reload() {
-        let gifts = self.collectionGifts().filter(self.canUse).map { gift in
+        let items: [StarGift.UniqueGift]
+        if self.collection == GlassgramLocalStarGiftStore.figureId {
+            items = self.figureParts()
+        } else {
+            items = self.collectionGifts().filter(self.canUse)
+        }
+        let gifts = items.map { gift in
             self.profileGift(gift, reference: .slug(slug: gift.slug))
         }
         let state = CraftGiftsContext.State(gifts: gifts, count: Int32(clamping: gifts.count), dataState: .ready(canLoadMore: false, nextOffset: nil))
@@ -54,6 +62,33 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         return !gift.slug.hasPrefix("glassgram-craft-")
     }
 
+    private func figureParts() -> [StarGift.UniqueGift] {
+        return GlassgramLocalStarGiftStore.gifts(peerId: self.peerId, accountId: self.context.account.peerId)
+            .compactMap { GlassgramLocalStarGiftStore.figurePart($0) }
+    }
+
+    private func dressFigure(_ slugs: Set<String>) -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError> {
+        let parts = self.figureParts()
+        guard slugs.count == 3, Set(parts.map { $0.slug }) == slugs,
+              let base = parts.first(where: { $0.giftId == GlassgramLocalStarGiftStore.figureId }),
+              let model = self.animation("GlassgramDressedUp", id: -915200),
+              let eye = self.animation("GlassgramEye", id: -915201) else { return .fail(.unavailable) }
+        let result = StarGift.UniqueGift(
+            id: Int64.random(in: Int64.min ... -1), giftId: base.giftId, title: "Durov Figure", number: 2482,
+            slug: "glassgram-craft-figure-\(UUID().uuidString)", owner: self.ownerName.map { .name($0) },
+            attributes: [
+                .model(name: "Dressed Up", file: model, rarity: .rare, crafted: true),
+                .backdrop(name: "Midnight Blue", id: 915200, innerColor: 0x455b73, outerColor: 0x172637, patternColor: 0x0d1b2c, textColor: 0xffffff, rarity: .rare),
+                .pattern(name: "All-Seeing Eye", file: eye, rarity: .rare)
+            ],
+            availability: base.availability, giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
+            releasedBy: base.releasedBy, valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [],
+            themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: 0
+        )
+        guard GlassgramLocalStarGiftStore.saveFigure(result, peerId: self.peerId, accountId: self.context.account.peerId) else { return .fail(.unavailable) }
+        return .single(self.profileGift(result, reference: nil))
+    }
+
     func craft(references: [StarGiftReference]) -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError> {
         let slugs = Set(references.compactMap { reference -> String? in
             if case let .slug(slug) = reference { return slug }
@@ -62,6 +97,7 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         guard (1...4).contains(slugs.count), slugs.count == references.count else {
             return .fail(.unavailable)
         }
+        if self.collection == GlassgramLocalStarGiftStore.figureId { return self.dressFigure(slugs) }
         let selected = self.collectionGifts().filter { slugs.contains($0.slug) && self.canUse($0) }
         let seasonalSet: Set<String> = ["glassgram-seasonal-Patrick", "glassgram-seasonal-Halloween", "glassgram-seasonal-Santa", "glassgram-seasonal-Valentine"]
         if selected.count == 4, slugs == seasonalSet || selected.allSatisfy({ $0.slug.hasPrefix("glassgram-bear-") }) || selected.allSatisfy({ $0.title.caseInsensitiveCompare("Toy Bear") == .orderedSame }) {
@@ -94,12 +130,13 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         }
     }
 
-    private func grinchAttributes() -> [StarGift.UniqueGift.Attribute]? {
-        func animation(_ name: String, id: Int64) -> TelegramMediaFile? {
+    private func animation(_ name: String, id: Int64) -> TelegramMediaFile? {
             guard let url = Bundle.main.url(forResource: name, withExtension: "tgs"),
                   let data = try? Data(contentsOf: url) else { return nil }
             return GlassgramLocalStarGiftStore.heartMedia(account: self.context.account, data: data, name: url.lastPathComponent, ext: "tgs", id: id)
         }
+
+    private func grinchAttributes() -> [StarGift.UniqueGift.Attribute]? {
         guard let grinch = animation("GlassgramGrinch", id: -915040),
               let hat = animation("GlassgramSantaHat", id: -915041) else { return nil }
         return [

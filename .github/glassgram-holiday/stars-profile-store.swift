@@ -1,4 +1,41 @@
 public enum GlassgramLocalStarGiftStore {
+    public static let figureId: Int64 = 6003477390536213997
+    public static let outfitIds: Set<Int64> = [6001229799790478558, 6001425315291727333]
+
+    public static func figurePart(_ gift: StarGift.Gift) -> StarGift.UniqueGift? {
+        let figure = gift.id == self.figureId
+        guard figure || self.outfitIds.contains(gift.id) else { return nil }
+        let title = figure ? "Durov Figure" : (gift.title ?? "Одежда")
+        return StarGift.UniqueGift(
+            id: -gift.id, giftId: gift.id, title: title, number: figure ? 2481 : 1,
+            slug: "glassgram-outfit-\(gift.id)", owner: nil,
+            attributes: [.model(name: title, file: gift.file, rarity: .rare, crafted: false)],
+            availability: .init(issued: gift.availability?.total ?? 4100, total: gift.availability?.total ?? 4100),
+            giftAddress: nil, resellAmounts: nil, resellForTonOnly: false, releasedBy: gift.releasedBy,
+            valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [],
+            themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: 90
+        )
+    }
+
+    public static func saveFigure(_ result: StarGift.UniqueGift, peerId: EnginePeer.Id, accountId: EnginePeer.Id) -> Bool {
+        let inputIds = self.outfitIds.union([self.figureId])
+        let regular = self.gifts(peerId: peerId, accountId: accountId)
+        guard inputIds.isSubset(of: Set(regular.map { $0.id })) else { return false }
+        let defaults = UserDefaults.standard
+        let key = self.collectionKey(peerId: peerId, accountId: accountId)
+        var previous: [StarGift.UniqueGift] = []
+        if let data = defaults.data(forKey: key) {
+            guard let decoded = try? JSONDecoder().decode([StarGift.UniqueGift].self, from: data) else { return false }
+            previous = decoded
+        }
+        guard let output = try? JSONEncoder().encode([result] + previous),
+              let remaining = try? JSONEncoder().encode(regular.filter { !inputIds.contains($0.id) }) else { return false }
+        defaults.set(output, forKey: key)
+        defaults.set(remaining, forKey: self.key(peerId, accountId: accountId))
+        NotificationCenter.default.post(name: Notification.Name("GlassgramLocalGiftCollectionChanged"), object: nil)
+        return true
+    }
+
     private static func scope(peerId: EnginePeer.Id, accountId: EnginePeer.Id?) -> String {
         if let accountId, accountId != peerId {
             return "\(accountId.toInt64()).profile.\(peerId.toInt64())"

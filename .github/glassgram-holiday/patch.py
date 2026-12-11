@@ -222,7 +222,7 @@ for index in range(1, 12):
     name = f"GlassgramHoliday{index}.tgs"
     shutil.copyfile(assets / name, resources / name)
 
-for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), assets / "GlassgramGrinch.tgs", assets / "GlassgramSantaHat.tgs"]:
+for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), assets / "GlassgramDressedUp.tgs", assets / "GlassgramEye.tgs", assets / "GlassgramGrinch.tgs", assets / "GlassgramSantaHat.tgs"]:
     shutil.copyfile(asset, resources / asset.name)
 
 source = checkout / "submodules/TelegramUI/Sources/ChatControllerNode.swift"
@@ -402,7 +402,12 @@ replace(
         |> deliverOnMainQueue).startStandalone(next: { [weak self] peer in
             guard let self, let parent = self.parentController else { return }
             let owner = peer?.compactDisplayTitle ?? (peerId == accountId ? "Вы" : "Профиль")
-            switch product.gift {
+            var displayed = product.gift
+            if case let .generic(input) = displayed, input.id == GlassgramLocalStarGiftStore.figureId,
+               let figure = GlassgramLocalStarGiftStore.figurePart(input) {
+                displayed = .unique(figure)
+            }
+            switch displayed {
             case let .unique(gift):
                 let shownGift = GlassgramLocalStarGiftStore.displayGift(gift, ownerName: owner)
                 let detail = GiftViewScreen(context: self.context, subject: .uniqueGift(shownGift, nil))
@@ -471,6 +476,14 @@ replace(
     "                                genericGift: self.starGiftsMap[component.gift.giftId],\n"
 )
 replace(
+    "string: environment.strings.Gift_Craft_Craft(giftTitle).string,",
+    'string: component.craftContext.isLocal ? "Изготовление подарка" : environment.strings.Gift_Craft_Craft(giftTitle).string,'
+)
+replace(
+    'let rawDescriptionString = environment.strings.Gift_Craft_Description(giftTitle).string',
+    'let rawDescriptionString = component.gift.slug.hasPrefix("glassgram-outfit-") ? "Добавьте лонгслив и кроссовки из профиля." : component.craftContext.isLocal ? "Добавьте до 4 подарков для изготовления." : environment.strings.Gift_Craft_Description(giftTitle).string'
+)
+replace(
     "string: environment.strings.Gift_Craft_Title,",
     'string: component.craftContext.isLocal ? "Создание подарка" : environment.strings.Gift_Craft_Title,'
 )
@@ -499,6 +512,10 @@ replace(
                                         case .craftFailed:"""
 )
 replace('ribbon: GiftItemComponent.Ribbon(text: ribbonText, font: .monospaced, color: ribbonColor, outline: nil),', 'ribbon: gift.gift.slug.hasPrefix("glassgram-seasonal-") ? nil : GiftItemComponent.Ribbon(text: ribbonText, font: .monospaced, color: ribbonColor, outline: nil),')
+replace(
+    "isEnabled: state.displayInfo ? true : state.selectedGiftIds.count > 0,",
+    'isEnabled: state.displayInfo || state.displayFailure || (component.gift.slug.hasPrefix("glassgram-outfit-") ? state.selectedGiftIds.count == 3 : state.selectedGiftIds.count > 0),'
+)
 source.write_text(text, encoding="utf-8", newline="\n")
 
 source = craft_sources / "SelectCraftGiftScreen.swift"
@@ -926,5 +943,20 @@ replace(
     "            case let .unique(previewAttributesOpt, gift):",
     """            case let .unique(previewAttributesOpt, gift):
                 loop = gift.slug.hasPrefix("glassgram-upgrade-heart-")"""
+)
+source.write_text(text, encoding="utf-8", newline="\n")
+
+
+source = craft_sources / "CraftTableComponent.swift"
+text = source.read_text(encoding="utf-8")
+replace(
+    "            for index in 0 ..< 4 {",
+    """            let isFigure = component.gifts[0]?.gift.slug.hasPrefix("glassgram-outfit-") == true
+            for index in 0 ..< 4 {"""
+)
+replace(
+    "                    stickerViews.append(itemView)",
+    """                    itemView.isHidden = isFigure && index == 3
+                    stickerViews.append(itemView)"""
 )
 source.write_text(text, encoding="utf-8", newline="\n")

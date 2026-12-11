@@ -63,7 +63,7 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
             return .fail(.unavailable)
         }
         let selected = self.collectionGifts().filter { slugs.contains($0.slug) && self.canUse($0) }
-        if selected.count == 4, selected.allSatisfy({ $0.title.caseInsensitiveCompare("Toy Bear") == .orderedSame }) {
+        if selected.count == 4, selected.allSatisfy({ $0.slug.hasPrefix("glassgram-bear-") }) || selected.allSatisfy({ $0.title.caseInsensitiveCompare("Toy Bear") == .orderedSame }) {
             guard let attributes = self.grinchAttributes() else { return .fail(.unavailable) }
             return self.finishCraft(slugs: slugs, attributes: attributes, title: "Love bear")
         }

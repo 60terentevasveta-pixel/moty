@@ -78,6 +78,10 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
             guard let self else { return }
             self.navigationController?.pushViewController(GlassgramStarsCatalogController(context: self.context, peerId: self.peerId), animated: true)
         })
+        menu.addAction(UIAlertAction(title: "Мишки для Love bear", style: .default) { [weak self] _ in
+            guard let self else { return }
+            self.navigationController?.pushViewController(GlassgramBearPicker(context: self.context, key: self.storageKey), animated: true)
+        })
         menu.addAction(UIAlertAction(title: "Коллекционный по ссылке", style: .default) { [weak self] _ in
             DispatchQueue.main.async { self?.addCollectibleGift() }
         })

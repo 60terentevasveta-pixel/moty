@@ -979,6 +979,7 @@ replace(
             self.backgroundView.isHidden = component.gift != nil"""
 )
 replace('subject: .uniqueGift(gift: gift.gift, price: nil),\n                            ribbon: nil,\n                            resellPrice: nil,\n                            isHidden: false,\n                            isSelected: false,\n                            isPinned: false,\n                            isEditing: false,\n                            mode: .grid,\n                            cornerRadius: 28.0,\n                            action: nil,\n                            contextAction: nil', 'subject: .uniqueGift(gift: gift.gift, price: nil),\n                            ribbon: nil,\n                            resellPrice: nil,\n                            isHidden: false,\n                            isSelected: false,\n                            isPinned: false,\n                            isEditing: false,\n                            mode: .grid,\n                            cornerRadius: 28.0,\n                            showsCardBackground: false,\n                            action: nil,\n                            contextAction: nil')
+replace('transition.setAlpha(view: self.addIcon, alpha: component.isCrafting ? 0.0 : 1.0)', 'transition.setAlpha(view: self.addIcon, alpha: component.gift == nil && !component.isCrafting ? 1.0 : 0.0)')
 source.write_text(text, encoding="utf-8", newline="\n")
 
 source = checkout / "submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift"

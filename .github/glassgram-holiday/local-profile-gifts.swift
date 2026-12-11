@@ -230,7 +230,7 @@ private final class GlassgramLocalGiftCell: UITableViewCell {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(gift: StarGift.UniqueGift, context: AccountContext) {
-        self.name.text = "\(gift.title) #\(gift.number)"
+        self.name.text = gift.slug.hasPrefix("glassgram-seasonal-") ? gift.title : "\(gift.title) #\(gift.number)"
         self.details.text = nil
         self.model?.removeFromSuperlayer()
         self.model = nil

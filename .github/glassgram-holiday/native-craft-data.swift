@@ -103,7 +103,7 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         guard let grinch = animation("GlassgramGrinch", id: -915040),
               let hat = animation("GlassgramSantaHat", id: -915041) else { return nil }
         return [
-            .model(name: "Grinch", file: grinch, rarity: .rare, crafted: true),
+            .model(name: "Toy", file: grinch, rarity: .legendary, crafted: true),
             .backdrop(name: "Black", id: 915001, innerColor: 0x191919, outerColor: 0x000000, patternColor: 0x494949, textColor: 0xffffff, rarity: .permille(10)),
             .pattern(name: "Santa Hat", file: hat, rarity: .permille(5))
         ]
@@ -114,9 +114,9 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         let inputs = gifts.filter { slugs.contains($0.slug) && self.canUse($0) }
         guard inputs.count == slugs.count, let base = inputs.first else { return .fail(.unavailable) }
         let result = StarGift.UniqueGift(
-            id: base.id, giftId: base.giftId, title: title ?? base.title, number: base.number,
+            id: base.id, giftId: base.giftId, title: title ?? base.title, number: title == "Love bear" ? 1 : base.number,
             slug: "glassgram-craft-\(UUID().uuidString)", owner: self.ownerName.map { .name($0) }, attributes: attributes,
-            availability: base.availability, giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
+            availability: title == "Love bear" ? .init(issued: 1, total: 100) : base.availability, giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
             releasedBy: base.releasedBy, valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil,
             flags: [], themePeerId: nil, peerColor: nil, hostPeerId: nil,
             minOfferStars: nil, craftChancePermille: 0

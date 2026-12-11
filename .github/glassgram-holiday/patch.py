@@ -430,6 +430,7 @@ replace(
 """
 )
 replace("import GiftItemComponent\n", "import GiftItemComponent\nimport GiftCraftScreen\n")
+replace('                        ribbonText = "#\\(gift.number)"', '                        ribbonText = gift.slug.hasPrefix("glassgram-seasonal-") ? nil : "#\\(gift.number)"')
 source.write_text(text, encoding="utf-8", newline="\n")
 
 
@@ -497,6 +498,7 @@ replace(
                                         switch error {
                                         case .craftFailed:"""
 )
+replace('ribbon: GiftItemComponent.Ribbon(text: ribbonText, font: .monospaced, color: ribbonColor, outline: nil),', 'ribbon: gift.gift.slug.hasPrefix("glassgram-seasonal-") ? nil : GiftItemComponent.Ribbon(text: ribbonText, font: .monospaced, color: ribbonColor, outline: nil),')
 source.write_text(text, encoding="utf-8", newline="\n")
 
 source = craft_sources / "SelectCraftGiftScreen.swift"
@@ -512,6 +514,7 @@ replace(
 """
 )
 replace("                        gift: component.genericGift,\n", "                        gift: genericGift,\n")
+replace('ribbon: GiftItemComponent.Ribbon(text: ribbonText, font: .monospaced, color: ribbonColor, outline: nil),', 'ribbon: gift.gift.slug.hasPrefix("glassgram-seasonal-") ? nil : GiftItemComponent.Ribbon(text: ribbonText, font: .monospaced, color: ribbonColor, outline: nil),')
 source.write_text(text, encoding="utf-8", newline="\n")
 (craft_sources / "GlassgramLocalGiftCraftDataSource.swift").write_text(
     (assets / "native-craft-data.swift").read_text(encoding="utf-8-sig"),
@@ -857,6 +860,9 @@ for index in range(1, 4):
     content = content.replace(old, f'AnyComponentWithIdentity(id: "icon{index}", component: (state.glassgramHeartResult == nil ? nil : GiftCompositionComponent.glassgramHeartPreview(id: {-915029-index})).map {{ AnyComponent(GlassgramHeartVariantIcon(image: $0)) }} ?? AnyComponent(')
     text = text[:start] + content + text[end:]
 replace("import TelegramCore\n", "import TelegramCore\nimport GZip\nimport LottieBinding\n")
+replace('                        giftTitle = "\\(uniqueGift.title) #\\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: environment.dateTimeFormat))"', '                        giftTitle = uniqueGift.slug.hasPrefix("glassgram-seasonal-") ? uniqueGift.title : "\\(uniqueGift.title) #\\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: environment.dateTimeFormat))"')
+replace('                    titleString = uniqueGift.title + " **#\\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: environment.dateTimeFormat))**"', '                    titleString = uniqueGift.slug.hasPrefix("glassgram-seasonal-") ? uniqueGift.title : uniqueGift.title + " **#\\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: environment.dateTimeFormat))**"')
+replace('                    tableItems.insert(.init(\n                        id: "availability",\n                        title: strings.Gift_Unique_Availability,\n                        component: AnyComponent(\n                            MultilineTextComponent(text: .plain(NSAttributedString(string: strings.Gift_Unique_Issued("\\(issuedString)/\\(totalString)").string, font: tableFont, textColor: tableTextColor)))\n                        )\n                    ), at: hasOriginalInfo ? tableItems.count - 1 : tableItems.count)', '                    if !uniqueGift.slug.hasPrefix("glassgram-seasonal-") {\n                        tableItems.insert(.init(\n                            id: "availability",\n                            title: strings.Gift_Unique_Availability,\n                            component: AnyComponent(\n                                MultilineTextComponent(text: .plain(NSAttributedString(string: strings.Gift_Unique_Issued("\\(issuedString)/\\(totalString)").string, font: tableFont, textColor: tableTextColor)))\n                            )\n                        ), at: hasOriginalInfo ? tableItems.count - 1 : tableItems.count)\n                    }')
 source.write_text(text, encoding="utf-8", newline="\n")
 
 source = checkout / "submodules/TelegramUI/Components/Gifts/GiftViewScreen/BUILD"

@@ -978,4 +978,14 @@ replace(
             transition.setFrame(view: self.slotContentView, frame: backgroundFrame)
             self.backgroundView.isHidden = component.gift != nil"""
 )
+replace('subject: .uniqueGift(gift: gift.gift, price: nil),\n                            ribbon: nil,\n                            resellPrice: nil,\n                            isHidden: false,\n                            isSelected: false,\n                            isPinned: false,\n                            isEditing: false,\n                            mode: .grid,\n                            cornerRadius: 28.0,\n                            action: nil,\n                            contextAction: nil', 'subject: .uniqueGift(gift: gift.gift, price: nil),\n                            ribbon: nil,\n                            resellPrice: nil,\n                            isHidden: false,\n                            isSelected: false,\n                            isPinned: false,\n                            isEditing: false,\n                            mode: .grid,\n                            cornerRadius: 28.0,\n                            showsCardBackground: false,\n                            action: nil,\n                            contextAction: nil')
+source.write_text(text, encoding="utf-8", newline="\n")
+
+source = checkout / "submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift"
+text = source.read_text(encoding="utf-8")
+replace('    let allowAnimations: Bool\n', '    let allowAnimations: Bool\n    let showsCardBackground: Bool\n')
+replace('        selectionStyle: SelectionStyle = .inner,\n', '        selectionStyle: SelectionStyle = .inner,\n        showsCardBackground: Bool = true,\n')
+replace('        self.allowAnimations = allowAnimations\n', '        self.allowAnimations = allowAnimations\n        self.showsCardBackground = showsCardBackground\n')
+replace('        if lhs.allowAnimations != rhs.allowAnimations {', '        if lhs.allowAnimations != rhs.allowAnimations || lhs.showsCardBackground != rhs.showsCardBackground {')
+replace('            transition.setFrame(layer: self.backgroundLayer, frame: backgroundFrame)', '            transition.setFrame(layer: self.backgroundLayer, frame: backgroundFrame)\n            self.backgroundLayer.isHidden = !component.showsCardBackground\n            self.patternView.view?.isHidden = !component.showsCardBackground')
 source.write_text(text, encoding="utf-8", newline="\n")

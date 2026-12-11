@@ -69,15 +69,16 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
 
     private func dressFigure(_ slugs: Set<String>) -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError> {
         let parts = self.figureParts()
+        let usesRedo = GlassgramLocalStarGiftStore.figureUsesRedo
         guard slugs.count == 3, Set(parts.map { $0.slug }) == slugs,
               let base = parts.first(where: { $0.giftId == GlassgramLocalStarGiftStore.figureId }),
-              let model = self.animation("GlassgramDressedUp", id: -915200),
+              let model = self.animation(usesRedo ? "GlassgramRedo" : "GlassgramDressedUp", id: usesRedo ? -915202 : -915200),
               let eye = self.animation("GlassgramEye", id: -915201) else { return .fail(.unavailable) }
         let result = StarGift.UniqueGift(
             id: Int64.random(in: Int64.min ... -1), giftId: base.giftId, title: "Durov Figure", number: 2482,
             slug: "glassgram-craft-figure-\(UUID().uuidString)", owner: self.ownerName.map { .name($0) },
             attributes: [
-                .model(name: "Dressed Up", file: model, rarity: .rare, crafted: true),
+                .model(name: usesRedo ? "Redo" : "Dressed Up", file: model, rarity: .rare, crafted: true),
                 .backdrop(name: "Midnight Blue", id: 915200, innerColor: 0x455b73, outerColor: 0x172637, patternColor: 0x0d1b2c, textColor: 0xffffff, rarity: .rare),
                 .pattern(name: "All-Seeing Eye", file: eye, rarity: .rare)
             ],

@@ -222,7 +222,7 @@ for index in range(1, 12):
     name = f"GlassgramHoliday{index}.tgs"
     shutil.copyfile(assets / name, resources / name)
 
-for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), assets / "GlassgramDressedUp.tgs", assets / "GlassgramEye.tgs", assets / "GlassgramGrinch.tgs", assets / "GlassgramSantaHat.tgs"]:
+for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), assets / "GlassgramDressedUp.tgs", assets / "GlassgramRedo.tgs", assets / "GlassgramEye.tgs", assets / "GlassgramGrinch.tgs", assets / "GlassgramSantaHat.tgs"]:
     shutil.copyfile(asset, resources / asset.name)
 
 source = checkout / "submodules/TelegramUI/Sources/ChatControllerNode.swift"
@@ -485,7 +485,7 @@ replace(
 )
 replace(
     'let rawDescriptionString = environment.strings.Gift_Craft_Description(giftTitle).string',
-    'let rawDescriptionString = component.gift.slug.hasPrefix("glassgram-outfit-") ? "Добавьте лонгслив и кроссовки из профиля." : component.craftContext.isLocal ? "Добавьте до 4 подарков для изготовления." : environment.strings.Gift_Craft_Description(giftTitle).string'
+    'let rawDescriptionString = component.gift.slug.hasPrefix("glassgram-outfit-") ? (GlassgramLocalStarGiftStore.figureUsesRedo ? "Добавьте Redo и кроссовки из профиля." : "Добавьте лонгслив и кроссовки из профиля.") : component.craftContext.isLocal ? "Добавьте до 4 подарков для изготовления." : environment.strings.Gift_Craft_Description(giftTitle).string'
 )
 replace(
     "string: environment.strings.Gift_Craft_Title,",

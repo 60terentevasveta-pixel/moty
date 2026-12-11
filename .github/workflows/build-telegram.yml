@@ -1007,6 +1007,8 @@ jobs:
           settings_class = '''final class GlassgramHeaderSettingsController: UITableViewController {
               private let majorKey = "glassgram.global.major"
               private let onlineKey = "glassgram.global.online"
+              private let figureResultKey = "glassgram.craft.figureResult"
+              private var hasCraftSettings: Bool { return __GLASSGRAM_CRAFT_ENABLED__ }
               override func viewDidLoad() {
                   super.viewDidLoad()
                   title = "Настройки Glassgram"
@@ -1014,12 +1016,21 @@ jobs:
                   tableView.tableFooterView = UIView()
               }
               override func numberOfSections(in tableView: UITableView) -> Int { 1 }
-              override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { 2 }
+              override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { self.hasCraftSettings ? 3 : 2 }
               override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
                   return "Параметры действуют глобально во всех личных переписках и сохраняются после перезапуска. Изменяется только отображение на этом устройстве."
               }
               override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
                   let cell = tableView.dequeueReusableCell(withIdentifier: "headerSetting", for: indexPath)
+                  cell.accessoryView = nil
+                  cell.accessoryType = .none
+                  if indexPath.row == 2 {
+                      let model = UserDefaults.standard.string(forKey: self.figureResultKey) == "redo" ? "Redo" : "Dressed Up"
+                      cell.textLabel?.text = "Крафт Durov Figure · " + model
+                      cell.accessoryType = .disclosureIndicator
+                      cell.selectionStyle = .default
+                      return cell
+                  }
                   let toggle = UISwitch()
                   toggle.tag = indexPath.row
                   toggle.addTarget(self, action: #selector(self.valueChanged(_:)), for: .valueChanged)
@@ -1034,6 +1045,20 @@ jobs:
                   cell.selectionStyle = .none
                   return cell
               }
+              override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+                  guard indexPath.row == 2 else { return }
+                  tableView.deselectRow(at: indexPath, animated: true)
+                  let picker = UIAlertController(title: "Результат крафта Durov Figure", message: "Для Dressed Up нужны лонгслив и кроссовки. Для Redo нужны Resistance Dog и кроссовки.", preferredStyle: .alert)
+                  for (title, value) in [("Dressed Up", "dressedUp"), ("Redo", "redo")] {
+                      picker.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+                          guard let self else { return }
+                          UserDefaults.standard.set(value, forKey: self.figureResultKey)
+                          self.tableView.reloadRows(at: [indexPath], with: .none)
+                      })
+                  }
+                  picker.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+                  self.present(picker, animated: true)
+              }
               @objc private func valueChanged(_ sender: UISwitch) {
                   UserDefaults.standard.set(sender.isOn, forKey: sender.tag == 0 ? majorKey : onlineKey)
                   NotificationCenter.default.post(name: Notification.Name("GlassgramHeaderSettingsChanged"), object: nil)
@@ -1041,6 +1066,7 @@ jobs:
           }
 
           '''
+          settings_class = settings_class.replace("__GLASSGRAM_CRAFT_ENABLED__", "true" if "private func glassgramSendLocalGift(" in open("submodules/TelegramUI/Sources/ChatControllerNode.swift", encoding="utf-8").read() else "false")
           assert panel.count(settings_class_anchor) == 1, 'Не найден список сценариев Glassgram'
           panel = panel.replace(settings_class_anchor, settings_class + settings_class_anchor, 1)
           add_button = '        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(addScenario))\n'

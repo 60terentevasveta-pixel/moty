@@ -1,11 +1,27 @@
 public enum GlassgramLocalStarGiftStore {
     public static let figureId: Int64 = 6003477390536213997
-    public static let outfitIds: Set<Int64> = [6001229799790478558, 6001425315291727333]
+    private static let sneakersId: Int64 = 6001229799790478558
+    private static let longsleeveId: Int64 = 6001425315291727333
+    private static let redoId: Int64 = 5832279504491381684
+
+    public static var figureUsesRedo: Bool {
+        return UserDefaults.standard.string(forKey: "glassgram.craft.figureResult") == "redo"
+    }
+
+    public static var figureIngredients: Set<Int64> {
+        return [self.figureId, self.sneakersId, self.figureUsesRedo ? self.redoId : self.longsleeveId]
+    }
 
     public static func figurePart(_ gift: StarGift.Gift) -> StarGift.UniqueGift? {
         let figure = gift.id == self.figureId
-        guard figure || self.outfitIds.contains(gift.id) else { return nil }
-        let title = figure ? "Durov Figure" : (gift.title ?? "Одежда")
+        guard self.figureIngredients.contains(gift.id) else { return nil }
+        let title: String
+        switch gift.id {
+        case self.figureId: title = "Durov Figure"
+        case self.sneakersId: title = "Sneakers"
+        case self.redoId: title = "Redo"
+        default: title = "Longsleeve"
+        }
         return StarGift.UniqueGift(
             id: -gift.id, giftId: gift.id, title: title, number: figure ? 2481 : 1,
             slug: "glassgram-outfit-\(gift.id)", owner: nil,
@@ -18,7 +34,7 @@ public enum GlassgramLocalStarGiftStore {
     }
 
     public static func saveFigure(_ result: StarGift.UniqueGift, peerId: EnginePeer.Id, accountId: EnginePeer.Id) -> Bool {
-        let inputIds = self.outfitIds.union([self.figureId])
+        let inputIds = self.figureIngredients
         let regular = self.gifts(peerId: peerId, accountId: accountId)
         guard inputIds.isSubset(of: Set(regular.map { $0.id })) else { return false }
         let defaults = UserDefaults.standard

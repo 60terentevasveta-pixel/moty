@@ -267,6 +267,16 @@ source.write_text(text, encoding="utf-8", newline="\n")
 )
 
 
+(profile_sources / "GlassgramProfileMediaView.swift").write_text(
+    (assets / "profile-media.swift").read_text(encoding="utf-8-sig"),
+    encoding="utf-8", newline="\n"
+)
+source = profile_sources / "PeerInfoHeaderNode.swift"
+text = source.read_text(encoding="utf-8")
+replace('    let backgroundCover = ComponentView<Empty>()', '    let backgroundCover = ComponentView<Empty>()\n    private let glassgramProfileMediaView = GlassgramProfileMediaView(frame: .zero)')
+replace('        if let profileGiftsContext, let peer {\n            let giftsCoverSize = self.giftsCover.update(', '        let media = self.glassgramProfileMediaView\n        if media.superview == nil {\n            self.backgroundBannerView.addSubview(media)\n        }\n        media.frame = CGRect(x: bannerInset, y: bannerFrame.height - apparentBackgroundHeight, width: width, height: apparentBackgroundHeight)\n        self.backgroundBannerView.bringSubviewToFront(media)\n        let mediaKey = peer.map { "glassgram.profileMedia." + GlassgramLocalStarGiftStore.collectionKey(peerId: $0.id, accountId: self.context.account.peerId) }\n        media.update(identifier: mediaKey, visible: !self.isAvatarExpanded && !isMediaOnly && !state.isEditing && !isSearching)\n\n        if let profileGiftsContext, let peer {\n            let giftsCoverSize = self.giftsCover.update(')
+source.write_text(text, encoding="utf-8", newline="\n")
+
 source = profile_sources.parent.parent / "PeerInfoData/Sources/PeerInfoData.swift"
 if not source.is_file():
     source = profile_sources / "PeerInfoData.swift"

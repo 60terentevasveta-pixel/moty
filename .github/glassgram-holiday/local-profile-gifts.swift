@@ -1,11 +1,13 @@
 import UIKit
+import PhotosUI
+import UniformTypeIdentifiers
 import AccountContext
 import EmojiTextAttachmentView
 import SwiftSignalKit
 import TelegramCore
 import TextFormat
 
-final class GlassgramLocalGiftCollectionController: UITableViewController {
+final class GlassgramLocalGiftCollectionController: UITableViewController, PHPickerViewControllerDelegate {
     private let context: AccountContext
     private let peerId: EnginePeer.Id
     private let storageKey: String
@@ -35,7 +37,10 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
         super.viewDidLoad()
         self.title = "Коллекция подарков"
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(close))
-        self.navigationItem.rightBarButtonItem = self.addButton
+        self.navigationItem.rightBarButtonItems = [
+            self.addButton,
+            UIBarButtonItem(title: "Фон", style: .plain, target: self, action: #selector(self.chooseProfileMedia))
+        ]
         self.tableView.register(GlassgramLocalGiftCell.self, forCellReuseIdentifier: "gift")
         self.tableView.rowHeight = 78
         self.tableView.tableFooterView = UIView()
@@ -65,6 +70,76 @@ final class GlassgramLocalGiftCollectionController: UITableViewController {
             self.tableView.backgroundView = label
         } else {
             self.tableView.backgroundView = nil
+        }
+    }
+
+    private var profileMediaKey: String { "glassgram.profileMedia." + self.storageKey }
+
+    @objc private func chooseProfileMedia() {
+        let menu = UIAlertController(title: "Фон профиля", message: nil, preferredStyle: .alert)
+        menu.addAction(UIAlertAction(title: "Выбрать фото или видео", style: .default) { [weak self] _ in
+            guard let self else { return }
+            var configuration = PHPickerConfiguration()
+            configuration.filter = .any(of: [.images, .videos])
+            configuration.selectionLimit = 1
+            let picker = PHPickerViewController(configuration: configuration)
+            picker.delegate = self
+            self.present(picker, animated: true)
+        })
+        if UserDefaults.standard.string(forKey: self.profileMediaKey) != nil {
+            menu.addAction(UIAlertAction(title: "Сбросить фон", style: .destructive) { [weak self] _ in
+                self?.setProfileMedia(nil)
+            })
+        }
+        menu.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+        self.present(menu, animated: true)
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard let provider = results.first?.itemProvider else { return }
+        let finish: (String?) -> Void = { [weak self] name in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let name {
+                    self.setProfileMedia(name)
+                } else {
+                    self.showNotice("Не удалось открыть выбранное фото или видео.")
+                }
+            }
+        }
+        if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
+            provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, _ in
+                guard let url else { finish(nil); return }
+                do {
+                    let name = UUID().uuidString + "." + (url.pathExtension.isEmpty ? "mov" : url.pathExtension)
+                    try FileManager.default.copyItem(at: url, to: GlassgramProfileMediaView.directory().appendingPathComponent(name))
+                    finish(name)
+                } catch {
+                    finish(nil)
+                }
+            }
+        } else {
+            provider.loadObject(ofClass: UIImage.self) { object, _ in
+                guard let image = object as? UIImage, let data = image.jpegData(compressionQuality: 0.9) else { finish(nil); return }
+                do {
+                    let name = UUID().uuidString + ".jpg"
+                    try data.write(to: GlassgramProfileMediaView.directory().appendingPathComponent(name), options: .atomic)
+                    finish(name)
+                } catch {
+                    finish(nil)
+                }
+            }
+        }
+    }
+
+    private func setProfileMedia(_ name: String?) {
+        let defaults = UserDefaults.standard
+        let previous = defaults.string(forKey: self.profileMediaKey)
+        defaults.set(name, forKey: self.profileMediaKey)
+        NotificationCenter.default.post(name: GlassgramProfileMediaView.changed, object: nil)
+        if let previous, let folder = try? GlassgramProfileMediaView.directory() {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(previous))
         }
     }
 

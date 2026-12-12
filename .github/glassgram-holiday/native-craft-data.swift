@@ -27,15 +27,13 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
     private let peerId: EnginePeer.Id
     private let collection: Int64
     private let key: String
-    private let ownerName: String?
     private let statePromise = Promise<CraftGiftsContext.State>()
 
-    init(context: AccountContext, collection: Int64, peerId: EnginePeer.Id, ownerName: String?) {
+    init(context: AccountContext, collection: Int64, peerId: EnginePeer.Id) {
         self.context = context
         self.peerId = peerId
         self.collection = collection
         self.key = GlassgramLocalStarGiftStore.collectionKey(peerId: peerId, accountId: context.account.peerId)
-        self.ownerName = ownerName
         DispatchQueue.main.async { [weak self] in self?.reload() }
     }
 
@@ -88,18 +86,19 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         let parts = self.figureParts()
         let usesRedo = GlassgramLocalStarGiftStore.figureUsesRedo
         let usesPepe = GlassgramLocalStarGiftStore.figureUsesPepe
-        let modelAsset = usesPepe ? "GlassgramDurovPepes" : (usesRedo ? "GlassgramRedo" : "GlassgramDressedUp")
-        let modelId: Int64 = usesPepe ? -915203 : (usesRedo ? -915202 : -915200)
-        guard slugs.count == 3, Set(parts.map { $0.slug }) == slugs,
+        let usesCandle = GlassgramLocalStarGiftStore.figureUsesCandle
+        let modelAsset = usesCandle ? "GlassgramCandleDurov" : usesPepe ? "GlassgramDurovPepes" : (usesRedo ? "GlassgramRedo" : "GlassgramDressedUp")
+        let modelId: Int64 = usesCandle ? -915205 : usesPepe ? -915203 : (usesRedo ? -915202 : -915200)
+        guard slugs.count == GlassgramLocalStarGiftStore.figureIngredientCount, Set(parts.map { $0.slug }) == slugs,
               let base = parts.first(where: { $0.giftId == GlassgramLocalStarGiftStore.figureId }),
               let model = self.animation(modelAsset, id: modelId),
               let eye = self.animation(usesPepe ? "GlassgramPepePattern" : "GlassgramEye", id: usesPepe ? -915204 : -915201) else { return .fail(.unavailable) }
         let result = StarGift.UniqueGift(
             id: Int64.random(in: Int64.min ... -1), giftId: base.giftId, title: "Durov Figure", number: usesPepe ? 777 : 2482,
-            slug: "glassgram-craft-figure-\(UUID().uuidString)", owner: self.ownerName.map { .name($0) },
+            slug: "glassgram-craft-figure-\(UUID().uuidString)", owner: .peerId(self.peerId),
             attributes: [
-                .model(name: usesPepe ? "Durov Pepes" : (usesRedo ? "Redo" : "Dressed Up"), file: model, rarity: usesPepe ? .legendary : .rare, crafted: true),
-                usesPepe ? .backdrop(name: "Shamrock Green", id: 915203, innerColor: 0x5aae72, outerColor: 0x23633e, patternColor: 0x154e33, textColor: 0xffffff, rarity: .permille(10)) : .backdrop(name: "Midnight Blue", id: 915200, innerColor: 0x455b73, outerColor: 0x172637, patternColor: 0x0d1b2c, textColor: 0xffffff, rarity: .rare),
+                .model(name: usesCandle ? "Candle Durov" : usesPepe ? "Durov Pepes" : (usesRedo ? "Redo" : "Dressed Up"), file: model, rarity: usesCandle || usesPepe ? .legendary : .rare, crafted: true),
+                usesCandle ? .backdrop(name: "Black", id: 915001, innerColor: 0x191919, outerColor: 0x000000, patternColor: 0x494949, textColor: 0xffffff, rarity: .permille(10)) : usesPepe ? .backdrop(name: "Shamrock Green", id: 915203, innerColor: 0x5aae72, outerColor: 0x23633e, patternColor: 0x154e33, textColor: 0xffffff, rarity: .permille(10)) : .backdrop(name: "Midnight Blue", id: 915200, innerColor: 0x455b73, outerColor: 0x172637, patternColor: 0x0d1b2c, textColor: 0xffffff, rarity: .rare),
                 .pattern(name: usesPepe ? "Pepe" : "All-Seeing Eye", file: eye, rarity: usesPepe ? .permille(5) : .rare)
             ],
             availability: usesPepe ? .init(issued: 1, total: 5000) : base.availability, giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
@@ -173,7 +172,7 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         guard inputs.count == slugs.count, let base = inputs.first else { return .fail(.unavailable) }
         let result = StarGift.UniqueGift(
             id: base.id, giftId: base.giftId, title: title ?? base.title, number: title == "Love bear" ? 1 : base.number,
-            slug: "glassgram-craft-\(UUID().uuidString)", owner: self.ownerName.map { .name($0) }, attributes: attributes,
+            slug: "glassgram-craft-\(UUID().uuidString)", owner: .peerId(self.peerId), attributes: attributes,
             availability: title == "Love bear" ? .init(issued: 1, total: 100) : base.availability, giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
             releasedBy: base.releasedBy, valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil,
             flags: [], themePeerId: nil, peerColor: nil, hostPeerId: nil,

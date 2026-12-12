@@ -7,6 +7,16 @@ public enum GlassgramLocalStarGiftStore {
     private static let plushPepeId: Int64 = 5936013938331222567
     public static let figureSwordSlug = "lightsword-79292"
 
+    public static let eternalCandleId: Int64 = 5821205665758053411
+
+    public static var figureUsesCandle: Bool {
+        return UserDefaults.standard.string(forKey: "glassgram.craft.figureResult") == "candle"
+    }
+
+    public static var figureIngredientCount: Int {
+        return self.figureUsesCandle ? 2 : 3
+    }
+
     public static var figureUsesPepe: Bool {
         return UserDefaults.standard.string(forKey: "glassgram.craft.figureResult") == "pepe"
     }
@@ -16,6 +26,7 @@ public enum GlassgramLocalStarGiftStore {
     }
 
     public static var figureIngredients: Set<Int64> {
+        if self.figureUsesCandle { return [self.figureId, self.eternalCandleId] }
         if self.figureUsesPepe { return [self.figureId, self.plushPepeId] }
         return [self.figureId, self.sneakersId, self.figureUsesRedo ? self.redoId : self.longsleeveId]
     }
@@ -29,6 +40,7 @@ public enum GlassgramLocalStarGiftStore {
         case self.sneakersId: title = "Sneakers"
         case self.redoId: title = "Redo"
         case self.plushPepeId: title = "Plush Pepe"
+        case self.eternalCandleId: title = "Eternal Candle"
         default: title = "Longsleeve"
         }
         return StarGift.UniqueGift(
@@ -105,10 +117,10 @@ extension GlassgramLocalStarGiftStore {
         return true
     }
 
-    public static func displayGift(_ gift: StarGift.UniqueGift, ownerName: String) -> StarGift.UniqueGift {
+    public static func displayGift(_ gift: StarGift.UniqueGift, ownerId: EnginePeer.Id) -> StarGift.UniqueGift {
         return StarGift.UniqueGift(
             id: gift.id, giftId: gift.giftId, title: gift.title, number: gift.number, slug: gift.slug,
-            owner: .name(ownerName), attributes: gift.attributes, availability: gift.availability,
+            owner: .peerId(ownerId), attributes: gift.attributes, availability: gift.availability,
             giftAddress: nil, resellAmounts: nil, resellForTonOnly: false, releasedBy: gift.releasedBy,
             valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [],
             themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil,
@@ -177,7 +189,6 @@ extension GlassgramLocalStarGiftStore {
         _ gift: StarGift.Gift,
         peerId: EnginePeer.Id,
         accountId: EnginePeer.Id,
-        ownerName: String,
         attributes: [StarGift.UniqueGift.Attribute]
     ) -> ProfileGiftsContext.State.StarGift? {
         let regular = self.gifts(peerId: peerId, accountId: accountId)
@@ -207,7 +218,7 @@ extension GlassgramLocalStarGiftStore {
         }
         let unique = StarGift.UniqueGift(
             id: id, giftId: gift.id, title: isHeart ? "Heart" : (gift.title ?? "Подарок за звёзды"), number: number,
-            slug: (isHeart ? "glassgram-upgrade-heart-" : "glassgram-upgrade-") + UUID().uuidString, owner: .name(ownerName),
+            slug: (isHeart ? "glassgram-upgrade-heart-" : "glassgram-upgrade-") + UUID().uuidString, owner: .peerId(peerId),
             attributes: [model, pattern, background],
             availability: .init(issued: isHeart ? 1 : 0, total: upperBound),
             giftAddress: nil, resellAmounts: nil, resellForTonOnly: false, releasedBy: gift.releasedBy,

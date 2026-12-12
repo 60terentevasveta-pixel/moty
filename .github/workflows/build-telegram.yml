@@ -1026,7 +1026,7 @@ jobs:
                   cell.accessoryType = .none
                   if indexPath.row == 2 {
                       let value = UserDefaults.standard.string(forKey: self.figureResultKey)
-                      let model = value == "pepe" ? "Durov Pepes" : (value == "redo" ? "Redo" : "Dressed Up")
+                      let model = value == "candle" ? "Candle Durov" : value == "pepe" ? "Durov Pepes" : (value == "redo" ? "Redo" : "Dressed Up")
                       cell.textLabel?.text = "Крафт Durov Figure · " + model
                       cell.accessoryType = .disclosureIndicator
                       cell.selectionStyle = .default
@@ -1049,8 +1049,8 @@ jobs:
               override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
                   guard indexPath.row == 2 else { return }
                   tableView.deselectRow(at: indexPath, animated: true)
-                  let picker = UIAlertController(title: "Результат крафта Durov Figure", message: "Для Dressed Up нужны лонгслив и кроссовки. Для Redo нужны Resistance Dog и кроссовки. Для Durov Pepes нужны Plush Pepe и Light Sword #79292.", preferredStyle: .alert)
-                  for (title, value) in [("Dressed Up", "dressedUp"), ("Redo", "redo"), ("Durov Pepes", "pepe")] {
+                  let picker = UIAlertController(title: "Результат крафта Durov Figure", message: "Для Dressed Up нужны лонгслив и кроссовки. Для Redo нужны Resistance Dog и кроссовки. Для Durov Pepes нужны Plush Pepe и Light Sword #79292. Для Candle Durov нужна Eternal Candle.", preferredStyle: .alert)
+                  for (title, value) in [("Dressed Up", "dressedUp"), ("Redo", "redo"), ("Durov Pepes", "pepe"), ("Candle Durov", "candle")] {
                       picker.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
                           guard let self else { return }
                           UserDefaults.standard.set(value, forKey: self.figureResultKey)

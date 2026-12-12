@@ -222,7 +222,7 @@ for index in range(1, 12):
     name = f"GlassgramHoliday{index}.tgs"
     shutil.copyfile(assets / name, resources / name)
 
-for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), assets / "GlassgramDressedUp.tgs", assets / "GlassgramRedo.tgs", assets / "GlassgramDurovPepes.tgs", assets / "GlassgramPepePattern.tgs", assets / "GlassgramEye.tgs", assets / "GlassgramGrinch.tgs", assets / "GlassgramSantaHat.tgs"]:
+for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), assets / "GlassgramDressedUp.tgs", assets / "GlassgramCandleDurov.tgs", assets / "GlassgramRedo.tgs", assets / "GlassgramDurovPepes.tgs", assets / "GlassgramPepePattern.tgs", assets / "GlassgramEye.tgs", assets / "GlassgramGrinch.tgs", assets / "GlassgramSantaHat.tgs"]:
     shutil.copyfile(asset, resources / asset.name)
 
 source = checkout / "submodules/TelegramUI/Sources/ChatControllerNode.swift"
@@ -388,38 +388,34 @@ replace(
     """    private func glassgramOpenLocalGift(_ product: ProfileGiftsContext.State.StarGift) {
         let accountId = self.context.account.peerId
         let peerId = self.peerId
-        let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
-        |> take(1)
-        |> deliverOnMainQueue).startStandalone(next: { [weak self] peer in
-            guard let self, let parent = self.parentController else { return }
-            let owner = peer?.compactDisplayTitle ?? (peerId == accountId ? "Вы" : "Профиль")
-            var displayed = product.gift
-            if case let .generic(input) = displayed, input.id == GlassgramLocalStarGiftStore.figureId,
-               let figure = GlassgramLocalStarGiftStore.figurePart(input) {
-                displayed = .unique(figure)
-            }
-            switch displayed {
-            case let .unique(gift):
-                let shownGift = GlassgramLocalStarGiftStore.displayGift(gift, ownerName: owner)
-                let detail = GiftViewScreen(context: self.context, subject: .uniqueGift(shownGift, nil))
-                if gift.giftAddress == nil, gift.hostPeerId == nil, (gift.craftChancePermille ?? 1) > 0 {
-                    detail.glassgramCraftAction = { [weak self, weak detail, weak parent] in
-                        guard let self, let parent else { return }
-                        detail?.dismissAnimated()
-                        parent.push(GiftCraftScreen(context: self.context, gift: gift, profileGiftsContext: nil, glassgramLocal: true, glassgramLocalPeerId: peerId, glassgramLocalOwnerName: owner))
-                    }
+        guard let parent = self.parentController else { return }
+        var displayed = product.gift
+        if case let .generic(input) = displayed, input.id == GlassgramLocalStarGiftStore.figureId,
+           let figure = GlassgramLocalStarGiftStore.figurePart(input) {
+            displayed = .unique(figure)
+        }
+        switch displayed {
+        case let .unique(gift):
+            let shownGift = GlassgramLocalStarGiftStore.displayGift(gift, ownerId: peerId)
+            let detail = GiftViewScreen(context: self.context, subject: .uniqueGift(shownGift, nil))
+            detail.glassgramShowsProfileOwner = true
+            if gift.giftAddress == nil, gift.hostPeerId == nil, (gift.craftChancePermille ?? 1) > 0 {
+                detail.glassgramCraftAction = { [weak self, weak detail, weak parent] in
+                    guard let self, let parent else { return }
+                    detail?.dismissAnimated()
+                    parent.push(GiftCraftScreen(context: self.context, gift: gift, profileGiftsContext: nil, glassgramLocal: true, glassgramLocalPeerId: peerId))
                 }
-                parent.push(detail)
-            case let .generic(gift):
-                let detail = GiftViewScreen(context: self.context, subject: .profileGift(peerId, product))
-                if gift.upgradeStars != nil || GlassgramLocalStarGiftStore.isCustomHeart(gift) {
-                    detail.glassgramLocalUpgrade = { attributes in
-                        return GlassgramLocalStarGiftStore.upgrade(gift, peerId: peerId, accountId: accountId, ownerName: owner, attributes: attributes)
-                    }
-                }
-                parent.push(detail)
             }
-        })
+            parent.push(detail)
+        case let .generic(gift):
+            let detail = GiftViewScreen(context: self.context, subject: .profileGift(peerId, product))
+            if gift.upgradeStars != nil || GlassgramLocalStarGiftStore.isCustomHeart(gift) {
+                detail.glassgramLocalUpgrade = { attributes in
+                    return GlassgramLocalStarGiftStore.upgrade(gift, peerId: peerId, accountId: accountId, attributes: attributes)
+                }
+            }
+            parent.push(detail)
+        }
     }
 
     @objc private func glassgramRefreshGiftGrid() {
@@ -446,13 +442,13 @@ text = source.read_text(encoding="utf-8")
 text = text.replace("craftContext: CraftGiftsContext", "craftContext: any GlassgramGiftCraftDataSource")
 replace(
     "        profileGiftsContext: ProfileGiftsContext?\n    ) {\n",
-    "        profileGiftsContext: ProfileGiftsContext?,\n        glassgramLocal: Bool = false,\n        glassgramLocalPeerId: EnginePeer.Id? = nil,\n        glassgramLocalOwnerName: String? = nil\n    ) {\n"
+    "        profileGiftsContext: ProfileGiftsContext?,\n        glassgramLocal: Bool = false,\n        glassgramLocalPeerId: EnginePeer.Id? = nil\n    ) {\n"
 )
 replace(
     "        let craftContext = CraftGiftsContext(account: context.account, giftId: gift.giftId)\n",
     """        let craftContext: any GlassgramGiftCraftDataSource
         if glassgramLocal {
-            craftContext = GlassgramLocalGiftCraftDataSource(context: context, collection: gift.giftId, peerId: glassgramLocalPeerId ?? context.account.peerId, ownerName: glassgramLocalOwnerName)
+            craftContext = GlassgramLocalGiftCraftDataSource(context: context, collection: gift.giftId, peerId: glassgramLocalPeerId ?? context.account.peerId)
         } else {
             craftContext = CraftGiftsContext(account: context.account, giftId: gift.giftId)
         }
@@ -472,7 +468,7 @@ replace(
 )
 replace(
     'let rawDescriptionString = environment.strings.Gift_Craft_Description(giftTitle).string',
-    'let rawDescriptionString = component.gift.slug.hasPrefix("glassgram-outfit-") ? (GlassgramLocalStarGiftStore.figureUsesPepe ? "Добавьте Plush Pepe и Light Sword #79292 из профиля." : (GlassgramLocalStarGiftStore.figureUsesRedo ? "Добавьте Redo и кроссовки из профиля." : "Добавьте лонгслив и кроссовки из профиля.")) : component.craftContext.isLocal ? "Добавьте до 4 подарков для изготовления." : environment.strings.Gift_Craft_Description(giftTitle).string'
+    'let rawDescriptionString = component.gift.slug.hasPrefix("glassgram-outfit-") ? (GlassgramLocalStarGiftStore.figureUsesCandle ? "Добавьте Eternal Candle из профиля." : GlassgramLocalStarGiftStore.figureUsesPepe ? "Добавьте Plush Pepe и Light Sword #79292 из профиля." : (GlassgramLocalStarGiftStore.figureUsesRedo ? "Добавьте Redo и кроссовки из профиля." : "Добавьте лонгслив и кроссовки из профиля.")) : component.craftContext.isLocal ? "Добавьте до 4 подарков для изготовления." : environment.strings.Gift_Craft_Description(giftTitle).string'
 )
 replace(
     "string: environment.strings.Gift_Craft_Title,",
@@ -505,7 +501,7 @@ replace(
 replace('ribbon: GiftItemComponent.Ribbon(text: ribbonText, font: .monospaced, color: ribbonColor, outline: nil),', 'ribbon: gift.gift.slug.hasPrefix("glassgram-seasonal-") ? nil : GiftItemComponent.Ribbon(text: ribbonText, font: .monospaced, color: ribbonColor, outline: nil),')
 replace(
     "isEnabled: state.displayInfo ? true : state.selectedGiftIds.count > 0,",
-    'isEnabled: state.displayInfo || state.displayFailure || (component.gift.slug.hasPrefix("glassgram-outfit-") ? state.selectedGiftIds.count == 3 : state.selectedGiftIds.count > 0),'
+    'isEnabled: state.displayInfo || state.displayFailure || (component.gift.slug.hasPrefix("glassgram-outfit-") ? state.selectedGiftIds.count == GlassgramLocalStarGiftStore.figureIngredientCount : state.selectedGiftIds.count > 0),'
 )
 source.write_text(text, encoding="utf-8", newline="\n")
 
@@ -604,7 +600,7 @@ source = checkout / "submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sourc
 text = source.read_text(encoding="utf-8")
 replace(
     "    public var glassgramCraftAction: (() -> Void)?\n",
-    "    public var glassgramCraftAction: (() -> Void)?\n    public var glassgramLocalUpgrade: (([StarGift.UniqueGift.Attribute]) -> ProfileGiftsContext.State.StarGift?)?\n"
+    "    public var glassgramCraftAction: (() -> Void)?\n    public var glassgramShowsProfileOwner = false\n    public var glassgramLocalUpgrade: (([StarGift.UniqueGift.Attribute]) -> ProfileGiftsContext.State.StarGift?)?\n"
 )
 replace(
     "            guard let reference = self.subject.arguments?.reference else {\n                return\n            }\n            self.upgradeForm = nil",
@@ -871,6 +867,7 @@ replace("import TelegramCore\n", "import TelegramCore\nimport GZip\nimport Lotti
 replace('                        giftTitle = "\\(uniqueGift.title) #\\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: environment.dateTimeFormat))"', '                        giftTitle = uniqueGift.slug.hasPrefix("glassgram-seasonal-") ? uniqueGift.title : "\\(uniqueGift.title) #\\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: environment.dateTimeFormat))"')
 replace('                    titleString = uniqueGift.title + " **#\\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: environment.dateTimeFormat))**"', '                    titleString = uniqueGift.slug.hasPrefix("glassgram-seasonal-") ? uniqueGift.title : uniqueGift.title + " **#\\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: environment.dateTimeFormat))**"')
 replace('                    tableItems.insert(.init(\n                        id: "availability",\n                        title: strings.Gift_Unique_Availability,\n                        component: AnyComponent(\n                            MultilineTextComponent(text: .plain(NSAttributedString(string: strings.Gift_Unique_Issued("\\(issuedString)/\\(totalString)").string, font: tableFont, textColor: tableTextColor)))\n                        )\n                    ), at: hasOriginalInfo ? tableItems.count - 1 : tableItems.count)', '                    if !uniqueGift.slug.hasPrefix("glassgram-seasonal-") {\n                        tableItems.insert(.init(\n                            id: "availability",\n                            title: strings.Gift_Unique_Availability,\n                            component: AnyComponent(\n                                MultilineTextComponent(text: .plain(NSAttributedString(string: strings.Gift_Unique_Issued("\\(issuedString)/\\(totalString)").string, font: tableFont, textColor: tableTextColor)))\n                            )\n                        ), at: hasOriginalInfo ? tableItems.count - 1 : tableItems.count)\n                    }')
+replace('                                if peer.id == component.context.account.peerId, peer.isPremium {', '                                let showsProfileStatus = (controller() as? GiftViewScreen)?.glassgramShowsProfileOwner == true\n                                    || uniqueGift.slug.hasPrefix("glassgram-craft-") || uniqueGift.slug.hasPrefix("glassgram-upgrade-")\n                                if peer.isPremium && (peer.id == component.context.account.peerId || (showsProfileStatus && peer.emojiStatus != nil)) {')
 source.write_text(text, encoding="utf-8", newline="\n")
 
 source = checkout / "submodules/TelegramUI/Components/Gifts/GiftViewScreen/BUILD"
@@ -947,7 +944,7 @@ replace(
 )
 replace(
     "                    stickerViews.append(itemView)",
-    """                    itemView.isHidden = isFigure && index == 3
+    """                    itemView.isHidden = isFigure && index >= GlassgramLocalStarGiftStore.figureIngredientCount
                     stickerViews.append(itemView)"""
 )
 replace(

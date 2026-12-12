@@ -263,7 +263,7 @@ replace(start, start.replace("let items", "var items"))
 start = text.index("            var items = self.isSettings ? settingsItems(")
 end = text.index("\n", start)
 profile_entry = """
-            if self.peerId == self.context.account.peerId, self.data?.profileGiftsContext != nil {
+            if self.peerId.namespace == Namespaces.Peer.CloudUser, !self.state.isEditing {
                 let collectionItem = PeerInfoScreenActionItem(id: "glassgramLocalGifts", text: "Добавить подарки") { [weak self] in
                     guard let self, let controller = self.controller else { return }
                     let collection = GlassgramLocalGiftCollectionController(context: self.context, peerId: self.peerId)
@@ -281,13 +281,6 @@ source.write_text(text, encoding="utf-8", newline="\n")
     encoding="utf-8", newline="\n"
 )
 
-
-menu_source = profile_sources / "PeerInfoScreenPerformButtonAction.swift"
-if menu_source.is_file():
-    source = menu_source
-    text = source.read_text(encoding="utf-8")
-    replace('                                if let self {\n                                    self.openPremiumGift()\n                                }\n                            })))', '                                if let self {\n                                    self.openPremiumGift()\n                                }\n                            })))\n                            items.append(.action(ContextMenuActionItem(text: "Добавить подарки", icon: { theme in\n                                generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Gift"), color: theme.contextMenu.primaryColor)\n                            }, action: { [weak self] menu, dismiss in\n                                guard let self, let controller = self.controller else {\n                                    dismiss(.default)\n                                    return\n                                }\n                                let collection = GlassgramLocalGiftCollectionController(context: self.context, peerId: user.id)\n                                let navigation = UINavigationController(rootViewController: collection)\n                                navigation.modalPresentationStyle = .pageSheet\n                                if let menu {\n                                    menu.dismiss(completion: { [weak controller] in\n                                        controller?.present(navigation, animated: true)\n                                    })\n                                } else {\n                                    dismiss(.default)\n                                    controller.present(navigation, animated: true)\n                                }\n                            })))')
-    source.write_text(text, encoding="utf-8", newline="\n")
 
 source = profile_sources.parent.parent / "PeerInfoData/Sources/PeerInfoData.swift"
 if not source.is_file():

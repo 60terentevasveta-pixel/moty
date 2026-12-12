@@ -263,7 +263,7 @@ replace(start, start.replace("let items", "var items"))
 start = text.index("            var items = self.isSettings ? settingsItems(")
 end = text.index("\n", start)
 profile_entry = """
-            if self.peerId.namespace == Namespaces.Peer.CloudUser, self.data?.profileGiftsContext != nil {
+            if self.peerId == self.context.account.peerId, self.data?.profileGiftsContext != nil {
                 let collectionItem = PeerInfoScreenActionItem(id: "glassgramLocalGifts", text: "Добавить подарки") { [weak self] in
                     guard let self, let controller = self.controller else { return }
                     let collection = GlassgramLocalGiftCollectionController(context: self.context, peerId: self.peerId)
@@ -281,6 +281,13 @@ source.write_text(text, encoding="utf-8", newline="\n")
     encoding="utf-8", newline="\n"
 )
 
+
+menu_source = profile_sources / "PeerInfoScreenPerformButtonAction.swift"
+if menu_source.is_file():
+    source = menu_source
+    text = source.read_text(encoding="utf-8")
+    replace('                let allHeaderButtons = Set(peerInfoHeaderButtons(', '                if strongSelf.peerId.namespace == Namespaces.Peer.CloudUser,\n                   strongSelf.peerId != strongSelf.context.account.peerId {\n                    items.append(.action(ContextMenuActionItem(text: "Добавить подарки", icon: { _ in\n                        return nil\n                    }, action: { [weak strongSelf] menu, dismiss in\n                        let openCollection = {\n                            guard let strongSelf, let controller = strongSelf.controller else { return }\n                            let collection = GlassgramLocalGiftCollectionController(context: strongSelf.context, peerId: strongSelf.peerId)\n                            let navigation = UINavigationController(rootViewController: collection)\n                            navigation.modalPresentationStyle = .pageSheet\n                            controller.present(navigation, animated: true)\n                        }\n                        if let menu {\n                            menu.dismiss(completion: openCollection)\n                        } else {\n                            dismiss(.default)\n                            openCollection()\n                        }\n                    })))\n                }\n\n                let allHeaderButtons = Set(peerInfoHeaderButtons(')
+    source.write_text(text, encoding="utf-8", newline="\n")
 
 source = profile_sources.parent.parent / "PeerInfoData/Sources/PeerInfoData.swift"
 if not source.is_file():

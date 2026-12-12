@@ -181,6 +181,14 @@ extension GlassgramLocalStarGiftStore {
         )
     }
 
+    public static func isChristmasBox(_ gift: StarGift.Gift) -> Bool {
+        return gift.id == 5170250947678437525 && gift.price == 25
+    }
+
+    public static func hasCustomUpgrade(_ gift: StarGift.Gift) -> Bool {
+        return self.isCustomHeart(gift) || self.isChristmasBox(gift)
+    }
+
     public static func isCustomHeart(_ gift: StarGift.Gift) -> Bool {
         return gift.id == 5170145012310081615 && gift.price == 15
     }
@@ -192,7 +200,7 @@ extension GlassgramLocalStarGiftStore {
         attributes: [StarGift.UniqueGift.Attribute]
     ) -> ProfileGiftsContext.State.StarGift? {
         let regular = self.gifts(peerId: peerId, accountId: accountId)
-        guard regular.contains(where: { $0.id == gift.id }), (gift.upgradeStars != nil || self.isCustomHeart(gift)) else { return nil }
+        guard regular.contains(where: { $0.id == gift.id }), (gift.upgradeStars != nil || self.hasCustomUpgrade(gift)) else { return nil }
 
         let models = attributes.filter {
             if case let .model(_, _, _, crafted) = $0 { return !crafted }
@@ -217,7 +225,7 @@ extension GlassgramLocalStarGiftStore {
             number = number == upperBound ? 1 : number + 1
         }
         let unique = StarGift.UniqueGift(
-            id: id, giftId: gift.id, title: isHeart ? "Heart" : (gift.title ?? "Подарок за звёзды"), number: number,
+            id: id, giftId: gift.id, title: isHeart ? "Heart" : (gift.title ?? (self.isChristmasBox(gift) ? "Gift Box" : "Подарок за звёзды")), number: number,
             slug: (isHeart ? "glassgram-upgrade-heart-" : "glassgram-upgrade-") + UUID().uuidString, owner: .peerId(peerId),
             attributes: [model, pattern, background],
             availability: .init(issued: isHeart ? 1 : 0, total: upperBound),

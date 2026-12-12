@@ -258,23 +258,8 @@ source.write_text(text, encoding="utf-8", newline="\n")
 profile_sources = checkout / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources"
 source = profile_sources / "PeerInfoScreen.swift"
 text = source.read_text(encoding="utf-8")
-start = "            let items = self.isSettings ? settingsItems("
-replace(start, start.replace("let items", "var items"))
-start = text.index("            var items = self.isSettings ? settingsItems(")
-end = text.index("\n", start)
-profile_entry = """
-            if self.peerId.namespace == Namespaces.Peer.CloudUser, !self.state.isEditing {
-                let collectionItem = PeerInfoScreenActionItem(id: "glassgramLocalGifts", text: "Добавить подарки") { [weak self] in
-                    guard let self, let controller = self.controller else { return }
-                    let collection = GlassgramLocalGiftCollectionController(context: self.context, peerId: self.peerId)
-                    let navigation = UINavigationController(rootViewController: collection)
-                    navigation.modalPresentationStyle = .pageSheet
-                    controller.present(navigation, animated: true)
-                }
-                items.insert((AnyHashable("glassgramLocalGifts"), [collectionItem]), at: 0)
-            }
-"""
-text = text[:end + 1] + profile_entry + text[end + 1:]
+replace('    var underHeaderContentsAlpha: CGFloat = 1.0', '    var underHeaderContentsAlpha: CGFloat = 1.0\n\n    private var glassgramProfileGiftPeerId: EnginePeer.Id?\n    private lazy var glassgramProfileGiftButton: UIButton = {\n        let button = UIButton(type: .system)\n        button.setTitle("Добавить подарки", for: .normal)\n        button.layer.cornerRadius = 12.0\n        button.addTarget(self, action: #selector(self.glassgramShowProfileGifts), for: .touchUpInside)\n        return button\n    }()\n\n    @objc private func glassgramShowProfileGifts() {\n        guard let controller = self.controller, let peerId = self.glassgramProfileGiftPeerId else { return }\n        let collection = GlassgramLocalGiftCollectionController(context: self.context, peerId: peerId)\n        let navigation = UINavigationController(rootViewController: collection)\n        navigation.modalPresentationStyle = .pageSheet\n        controller.present(navigation, animated: true)\n    }')
+replace('            contentHeight += headerHeight\n            if !((self.isSettings || self.isMyProfile) && self.state.isEditing) {', '            contentHeight += headerHeight\n            if !self.state.isEditing, case let .user(user) = self.data?.peer {\n                let button = self.glassgramProfileGiftButton\n                if button.superview == nil {\n                    self.scrollNode.view.addSubview(button)\n                }\n                button.isHidden = false\n                button.frame = CGRect(x: insets.left, y: contentHeight + 8.0, width: layout.size.width - insets.left - insets.right, height: 44.0)\n                button.backgroundColor = self.presentationData.theme.list.itemBlocksBackgroundColor\n                button.setTitleColor(self.presentationData.theme.list.itemAccentColor, for: .normal)\n                self.scrollNode.view.bringSubviewToFront(button)\n                contentHeight += 52.0\n                self.glassgramProfileGiftPeerId = user.id\n            } else {\n                self.glassgramProfileGiftButton.isHidden = true\n            }\n            if !((self.isSettings || self.isMyProfile) && self.state.isEditing) {')
 source.write_text(text, encoding="utf-8", newline="\n")
 (profile_sources / "GlassgramLocalGiftCollectionController.swift").write_text(
     (assets / "local-profile-gifts.swift").read_text(encoding="utf-8-sig"),

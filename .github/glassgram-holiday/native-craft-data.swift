@@ -8,7 +8,13 @@ protocol GlassgramGiftCraftDataSource {
     var isLocal: Bool { get }
     func loadMore()
     func reload()
+    func removeGifts(references: [StarGiftReference])
     func craft(references: [StarGiftReference]) -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError>
+}
+
+extension GlassgramGiftCraftDataSource {
+    // Older Telegram versions have no removal callback. Local recipes consume inputs when saving the result.
+    func removeGifts(references: [StarGiftReference]) {}
 }
 
 extension CraftGiftsContext: GlassgramGiftCraftDataSource {

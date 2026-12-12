@@ -4,11 +4,19 @@ public enum GlassgramLocalStarGiftStore {
     private static let longsleeveId: Int64 = 6001425315291727333
     private static let redoId: Int64 = 5832279504491381684
 
+    private static let plushPepeId: Int64 = 5936013938331222567
+    public static let figureSwordSlug = "lightsword-79292"
+
+    public static var figureUsesPepe: Bool {
+        return UserDefaults.standard.string(forKey: "glassgram.craft.figureResult") == "pepe"
+    }
+
     public static var figureUsesRedo: Bool {
         return UserDefaults.standard.string(forKey: "glassgram.craft.figureResult") == "redo"
     }
 
     public static var figureIngredients: Set<Int64> {
+        if self.figureUsesPepe { return [self.figureId, self.plushPepeId] }
         return [self.figureId, self.sneakersId, self.figureUsesRedo ? self.redoId : self.longsleeveId]
     }
 
@@ -20,6 +28,7 @@ public enum GlassgramLocalStarGiftStore {
         case self.figureId: title = "Durov Figure"
         case self.sneakersId: title = "Sneakers"
         case self.redoId: title = "Redo"
+        case self.plushPepeId: title = "Plush Pepe"
         default: title = "Longsleeve"
         }
         return StarGift.UniqueGift(
@@ -43,6 +52,10 @@ public enum GlassgramLocalStarGiftStore {
         if let data = defaults.data(forKey: key) {
             guard let decoded = try? JSONDecoder().decode([StarGift.UniqueGift].self, from: data) else { return false }
             previous = decoded
+        }
+        if self.figureUsesPepe {
+            guard previous.contains(where: { $0.slug.lowercased() == self.figureSwordSlug }) else { return false }
+            previous.removeAll { $0.slug.lowercased() == self.figureSwordSlug }
         }
         guard let output = try? JSONEncoder().encode([result] + previous),
               let remaining = try? JSONEncoder().encode(regular.filter { !inputIds.contains($0.id) }) else { return false }

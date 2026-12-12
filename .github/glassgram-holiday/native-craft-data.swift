@@ -63,26 +63,40 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
     }
 
     private func figureParts() -> [StarGift.UniqueGift] {
-        return GlassgramLocalStarGiftStore.gifts(peerId: self.peerId, accountId: self.context.account.peerId)
+        var parts = GlassgramLocalStarGiftStore.gifts(peerId: self.peerId, accountId: self.context.account.peerId)
             .compactMap { GlassgramLocalStarGiftStore.figurePart($0) }
+        if GlassgramLocalStarGiftStore.figureUsesPepe,
+           let sword = self.collectionGifts().first(where: { $0.slug.lowercased() == GlassgramLocalStarGiftStore.figureSwordSlug }) {
+            parts.append(StarGift.UniqueGift(
+                id: sword.id, giftId: sword.giftId, title: sword.title, number: sword.number, slug: sword.slug,
+                owner: sword.owner, attributes: sword.attributes, availability: sword.availability,
+                giftAddress: nil, resellAmounts: nil, resellForTonOnly: false, releasedBy: sword.releasedBy,
+                valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [],
+                themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: 90
+            ))
+        }
+        return parts
     }
 
     private func dressFigure(_ slugs: Set<String>) -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError> {
         let parts = self.figureParts()
         let usesRedo = GlassgramLocalStarGiftStore.figureUsesRedo
+        let usesPepe = GlassgramLocalStarGiftStore.figureUsesPepe
+        let modelAsset = usesPepe ? "GlassgramDurovPepes" : (usesRedo ? "GlassgramRedo" : "GlassgramDressedUp")
+        let modelId: Int64 = usesPepe ? -915203 : (usesRedo ? -915202 : -915200)
         guard slugs.count == 3, Set(parts.map { $0.slug }) == slugs,
               let base = parts.first(where: { $0.giftId == GlassgramLocalStarGiftStore.figureId }),
-              let model = self.animation(usesRedo ? "GlassgramRedo" : "GlassgramDressedUp", id: usesRedo ? -915202 : -915200),
-              let eye = self.animation("GlassgramEye", id: -915201) else { return .fail(.unavailable) }
+              let model = self.animation(modelAsset, id: modelId),
+              let eye = self.animation(usesPepe ? "GlassgramPepePattern" : "GlassgramEye", id: usesPepe ? -915204 : -915201) else { return .fail(.unavailable) }
         let result = StarGift.UniqueGift(
-            id: Int64.random(in: Int64.min ... -1), giftId: base.giftId, title: "Durov Figure", number: 2482,
+            id: Int64.random(in: Int64.min ... -1), giftId: base.giftId, title: "Durov Figure", number: usesPepe ? 777 : 2482,
             slug: "glassgram-craft-figure-\(UUID().uuidString)", owner: self.ownerName.map { .name($0) },
             attributes: [
-                .model(name: usesRedo ? "Redo" : "Dressed Up", file: model, rarity: .rare, crafted: true),
-                .backdrop(name: "Midnight Blue", id: 915200, innerColor: 0x455b73, outerColor: 0x172637, patternColor: 0x0d1b2c, textColor: 0xffffff, rarity: .rare),
-                .pattern(name: "All-Seeing Eye", file: eye, rarity: .rare)
+                .model(name: usesPepe ? "Durov Pepes" : (usesRedo ? "Redo" : "Dressed Up"), file: model, rarity: usesPepe ? .legendary : .rare, crafted: true),
+                usesPepe ? .backdrop(name: "Shamrock Green", id: 915203, innerColor: 0x5aae72, outerColor: 0x23633e, patternColor: 0x154e33, textColor: 0xffffff, rarity: .permille(10)) : .backdrop(name: "Midnight Blue", id: 915200, innerColor: 0x455b73, outerColor: 0x172637, patternColor: 0x0d1b2c, textColor: 0xffffff, rarity: .rare),
+                .pattern(name: usesPepe ? "Pepe" : "All-Seeing Eye", file: eye, rarity: usesPepe ? .permille(5) : .rare)
             ],
-            availability: base.availability, giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
+            availability: usesPepe ? .init(issued: 1, total: 5000) : base.availability, giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
             releasedBy: base.releasedBy, valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil, flags: [],
             themePeerId: nil, peerColor: nil, hostPeerId: nil, minOfferStars: nil, craftChancePermille: 0
         )

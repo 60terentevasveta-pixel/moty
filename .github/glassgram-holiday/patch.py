@@ -222,7 +222,7 @@ for index in range(1, 12):
     name = f"GlassgramHoliday{index}.tgs"
     shutil.copyfile(assets / name, resources / name)
 
-for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), assets / "GlassgramDressedUp.tgs", assets / "GlassgramRedo.tgs", assets / "GlassgramEye.tgs", assets / "GlassgramGrinch.tgs", assets / "GlassgramSantaHat.tgs"]:
+for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), assets / "GlassgramDressedUp.tgs", assets / "GlassgramRedo.tgs", assets / "GlassgramDurovPepes.tgs", assets / "GlassgramPepePattern.tgs", assets / "GlassgramEye.tgs", assets / "GlassgramGrinch.tgs", assets / "GlassgramSantaHat.tgs"]:
     shutil.copyfile(asset, resources / asset.name)
 
 source = checkout / "submodules/TelegramUI/Sources/ChatControllerNode.swift"
@@ -282,7 +282,9 @@ source.write_text(text, encoding="utf-8", newline="\n")
 )
 
 
-source = profile_sources / "PeerInfoData.swift"
+source = profile_sources.parent.parent / "PeerInfoData/Sources/PeerInfoData.swift"
+if not source.is_file():
+    source = profile_sources / "PeerInfoData.swift"
 text = source.read_text(encoding="utf-8")
 replace(
     """                    if availablePanes != nil, profileGiftsContext != nil, let cachedData = peerView.cachedData as? CachedUserData {
@@ -485,7 +487,7 @@ replace(
 )
 replace(
     'let rawDescriptionString = environment.strings.Gift_Craft_Description(giftTitle).string',
-    'let rawDescriptionString = component.gift.slug.hasPrefix("glassgram-outfit-") ? (GlassgramLocalStarGiftStore.figureUsesRedo ? "Добавьте Redo и кроссовки из профиля." : "Добавьте лонгслив и кроссовки из профиля.") : component.craftContext.isLocal ? "Добавьте до 4 подарков для изготовления." : environment.strings.Gift_Craft_Description(giftTitle).string'
+    'let rawDescriptionString = component.gift.slug.hasPrefix("glassgram-outfit-") ? (GlassgramLocalStarGiftStore.figureUsesPepe ? "Добавьте Plush Pepe и Light Sword #79292 из профиля." : (GlassgramLocalStarGiftStore.figureUsesRedo ? "Добавьте Redo и кроссовки из профиля." : "Добавьте лонгслив и кроссовки из профиля.")) : component.craftContext.isLocal ? "Добавьте до 4 подарков для изготовления." : environment.strings.Gift_Craft_Description(giftTitle).string'
 )
 replace(
     "string: environment.strings.Gift_Craft_Title,",

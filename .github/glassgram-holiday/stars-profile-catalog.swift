@@ -115,9 +115,44 @@ final class GlassgramStarsCatalogController: UITableViewController {
             return
         }
         let gift = self.gifts[indexPath.row - self.bears.count]
+        if GlassgramLocalStarGiftStore.isChampagne(gift) {
+            let menu = UIAlertController(title: "Шампанское", message: nil, preferredStyle: .alert)
+            menu.addAction(UIAlertAction(title: "Добавить для улучшения", style: .default) { [weak self] _ in
+                guard let self else { return }
+                if GlassgramLocalStarGiftStore.add(gift, peerId: self.peerId, accountId: self.context.account.peerId) {
+                    self.tableView.reloadData()
+                }
+            })
+            menu.addAction(UIAlertAction(title: "Добавить 4 бутылки для крафта", style: .default) { [weak self] _ in
+                self?.addChampagneForCraft(gift)
+            })
+            menu.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+            self.present(menu, animated: true)
+            return
+        }
         if GlassgramLocalStarGiftStore.add(gift, peerId: self.peerId, accountId: self.context.account.peerId) {
             tableView.reloadRows(at: [indexPath], with: .none)
         }
+    }
+    private func addChampagneForCraft(_ gift: StarGift.Gift) {
+        guard let current = self.collection() else { return }
+        let missing = (1...4).filter { index in
+            !current.contains { $0.slug == "glassgram-seasonal-champagne-\(index)" }
+        }
+        let bottles = missing.map { index in
+            StarGift.UniqueGift(
+                id: -915300 - Int64(index), giftId: gift.id, title: "Champagne",
+                number: Int32(index), slug: "glassgram-seasonal-champagne-\(index)", owner: nil,
+                attributes: [.model(name: "Champagne", file: gift.file, rarity: .rare, crafted: false)],
+                availability: .init(issued: 4, total: 4), giftAddress: nil, resellAmounts: nil,
+                resellForTonOnly: false, releasedBy: gift.releasedBy, valueAmount: nil, valueCurrency: nil,
+                valueUsdAmount: nil, flags: [], themePeerId: nil, peerColor: nil, hostPeerId: nil,
+                minOfferStars: nil, craftChancePermille: 220
+            )
+        }
+        guard !bottles.isEmpty, let data = try? JSONEncoder().encode(bottles + current) else { return }
+        UserDefaults.standard.set(data, forKey: self.collectionKey)
+        NotificationCenter.default.post(name: Notification.Name("GlassgramLocalGiftCollectionChanged"), object: nil)
     }
 }
 

@@ -119,6 +119,16 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         }
         if self.collection == GlassgramLocalStarGiftStore.figureId { return self.dressFigure(slugs) }
         let selected = self.collectionGifts().filter { slugs.contains($0.slug) && self.canUse($0) }
+        let champagneSet = Set((1...4).map { "glassgram-seasonal-champagne-\($0)" })
+        if selected.count == 4, slugs == champagneSet {
+            guard let model = self.animation("GlassgramBocal", id: -915056),
+                  let symbol = self.animation("GlassgramHeartSpark", id: -915004) else { return .fail(.unavailable) }
+            return self.finishCraft(slugs: slugs, attributes: [
+                .model(name: "Bocal", file: model, rarity: .legendary, crafted: true),
+                .backdrop(name: "Black", id: 915001, innerColor: 0x191919, outerColor: 0x000000, patternColor: 0x494949, textColor: 0xffffff, rarity: .permille(10)),
+                .pattern(name: "Spark", file: symbol, rarity: .permille(3))
+            ], title: "Bocal")
+        }
         let seasonalSet: Set<String> = ["glassgram-seasonal-Patrick", "glassgram-seasonal-Halloween", "glassgram-seasonal-Santa", "glassgram-seasonal-Valentine"]
         if selected.count == 4, slugs == seasonalSet || selected.allSatisfy({ $0.slug.hasPrefix("glassgram-bear-") }) || selected.allSatisfy({ $0.title.caseInsensitiveCompare("Toy Bear") == .orderedSame }) {
             guard let attributes = self.grinchAttributes() else { return .fail(.unavailable) }

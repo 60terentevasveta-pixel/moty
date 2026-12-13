@@ -185,8 +185,12 @@ extension GlassgramLocalStarGiftStore {
         return gift.id == 5170250947678437525 && gift.price == 25
     }
 
+    public static func isChampagne(_ gift: StarGift.Gift) -> Bool {
+        return gift.id == 6028601630662853006 && gift.price == 50
+    }
+
     public static func hasCustomUpgrade(_ gift: StarGift.Gift) -> Bool {
-        return self.isCustomHeart(gift) || self.isChristmasBox(gift)
+        return self.isCustomHeart(gift) || self.isChristmasBox(gift) || self.isChampagne(gift)
     }
 
     public static func isCustomHeart(_ gift: StarGift.Gift) -> Bool {
@@ -218,14 +222,17 @@ extension GlassgramLocalStarGiftStore {
         let id = Int64.random(in: Int64.min ... -1)
         let usedNumbers = Set(previous.filter { $0.giftId == gift.id }.map { $0.number })
         let isHeart = self.isCustomHeart(gift)
-        let upperBound = isHeart ? 500000 : max(1, gift.availability?.total ?? 10000)
-        guard Int64(usedNumbers.filter { (1...upperBound).contains($0) }.count) < Int64(upperBound) else { return nil }
-        var number = isHeart ? 1 : Int32.random(in: 1...upperBound)
-        while !isHeart && usedNumbers.contains(number) {
+        let fixedNumber: Int32? = isHeart ? 1 : (self.isChampagne(gift) ? 2927 : nil)
+        let upperBound = fixedNumber != nil ? 500000 : max(1, gift.availability?.total ?? 10000)
+        if fixedNumber == nil, usedNumbers.filter({ (1...upperBound).contains($0) }).count >= Int(upperBound) {
+            return nil
+        }
+        var number = fixedNumber ?? Int32.random(in: 1...upperBound)
+        while fixedNumber == nil && usedNumbers.contains(number) {
             number = number == upperBound ? 1 : number + 1
         }
         let unique = StarGift.UniqueGift(
-            id: id, giftId: gift.id, title: isHeart ? "Heart" : (gift.title ?? (self.isChristmasBox(gift) ? "Gift Box" : "Подарок за звёзды")), number: number,
+            id: id, giftId: gift.id, title: isHeart ? "Heart" : (gift.title ?? (self.isChristmasBox(gift) ? "Gift Box" : (self.isChampagne(gift) ? "Champagne" : "Подарок за звёзды"))), number: number,
             slug: (isHeart ? "glassgram-upgrade-heart-" : "glassgram-upgrade-") + UUID().uuidString, owner: .peerId(peerId),
             attributes: [model, pattern, background],
             availability: .init(issued: isHeart ? 1 : 0, total: upperBound),

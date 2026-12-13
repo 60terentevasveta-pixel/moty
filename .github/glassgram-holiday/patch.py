@@ -222,7 +222,7 @@ for index in range(1, 12):
     name = f"GlassgramHoliday{index}.tgs"
     shutil.copyfile(assets / name, resources / name)
 
-for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), assets / "GlassgramDressedUp.tgs", assets / "GlassgramCandleDurov.tgs", assets / "GlassgramRedo.tgs", assets / "GlassgramDurovPepes.tgs", assets / "GlassgramPepePattern.tgs", assets / "GlassgramEye.tgs", assets / "GlassgramGrinch.tgs", assets / "GlassgramChristmasBox.tgs", assets / "GlassgramShampoLove.tgs", assets / "GlassgramBocal.tgs", assets / "GlassgramSantaHat.tgs"]:
+for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), *assets.glob("GlassgramDuckSticker*.tgs"), assets / "GlassgramDressedUp.tgs", assets / "GlassgramCandleDurov.tgs", assets / "GlassgramRedo.tgs", assets / "GlassgramDurovPepes.tgs", assets / "GlassgramPepePattern.tgs", assets / "GlassgramEye.tgs", assets / "GlassgramGrinch.tgs", assets / "GlassgramChristmasBox.tgs", assets / "GlassgramShampoLove.tgs", assets / "GlassgramBocal.tgs", assets / "GlassgramSantaHat.tgs"]:
     shutil.copyfile(asset, resources / asset.name)
 
 source = checkout / "submodules/TelegramUI/Sources/ChatControllerNode.swift"
@@ -239,6 +239,35 @@ methods = (assets / "local-gifts.swift").read_text(encoding="utf-8-sig").replace
 send = "    func sendCurrentMessage(silentPosting:"
 assert text.count(send) == 1
 text = text.replace(send, methods + "\n" + send, 1)
+for module in ("AnimatedStickerNode", "TelegramAnimatedStickerNode"):
+    if f"import {module}\n" not in text:
+        text = f"import {module}\n" + text
+replace(
+    "    private var companionKey = \"\"",
+    """    private var companionKey = ""
+    private let glassgramStreakHistory = MetaDisposable()
+    private let glassgramStreakBadge = GlassgramStreakBadge(frame: .zero)
+    private let glassgramStreakDuck = GlassgramStreakDuckView(frame: .zero)"""
+)
+replace(
+    "        self.companionKey = companionKey",
+    """        self.companionKey = companionKey
+        NotificationCenter.default.addObserver(self, selector: #selector(self.glassgramStreakSettingsChanged), name: Notification.Name("GlassgramStreakSettingsChanged"), object: nil)"""
+)
+replace(
+    "        if self.isCompanionEligible && self.historyNode.rotated {",
+    """        self.glassgramUpdateStreak(layout: layout, top: sidePanelTopInset)
+        if self.isCompanionEligible && self.historyNode.rotated {"""
+)
+replace(
+    "        self.companionKey = companionKey\n",
+    "        self.companionKey = companionKey\n        self.glassgramTrackStreakMessages()\n"
+)
+replace(
+    "        self.companionSettingsDisposable?.dispose()",
+    "        self.companionSettingsDisposable?.dispose()\n        self.glassgramStreakHistory.dispose()"
+)
+text += "\n" + (assets / "streak-duck.swift").read_text(encoding="utf-8")
 start = text.index(send)
 intercept = """        let localGiftWords = textInputPanelNode.inputTextState.inputText.string.split(maxSplits: 2, whereSeparator: { $0.isWhitespace })
         if localGiftWords.first?.lowercased() == "/gifts" {

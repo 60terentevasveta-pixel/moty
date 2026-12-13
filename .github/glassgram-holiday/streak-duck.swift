@@ -1,0 +1,1040 @@
+
+private final class GlassgramStreakFlame: UIView {
+    private let halo = CAGradientLayer()
+    private let outer = CAGradientLayer()
+    private let inner = CAGradientLayer()
+    private let outerShape = CAShapeLayer()
+    private let innerShape = CAShapeLayer()
+    private let embers = (0..<3).map { _ in CALayer() }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        self.isUserInteractionEnabled = false
+        self.halo.type = .radial
+        self.halo.startPoint = CGPoint(x: 0.5, y: 0.55)
+        self.halo.endPoint = CGPoint(x: 0.94, y: 0.97)
+        self.halo.locations = [0, 0.36, 0.65, 1]
+        self.layer.addSublayer(self.halo)
+        self.outer.mask = self.outerShape
+        self.inner.mask = self.innerShape
+        self.layer.addSublayer(self.outer)
+        self.layer.addSublayer(self.inner)
+        for ember in self.embers {
+            ember.opacity = 0
+            self.layer.addSublayer(ember)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(self.updateMotion), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        self.updateMotion()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.halo.frame = self.bounds.insetBy(dx: -self.bounds.width * 0.23, dy: -self.bounds.height * 0.18)
+        for layer in [self.outer, self.inner] {
+            layer.frame = self.bounds
+        }
+        self.outerShape.frame = self.outer.bounds
+        self.innerShape.frame = self.inner.bounds
+        for (index, ember) in self.embers.enumerated() {
+            let diameter = self.bounds.width * (index == 1 ? 0.08 : 0.055)
+            ember.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+            ember.cornerRadius = diameter / 2
+        }
+        CATransaction.commit()
+        self.updateMotion()
+    }
+
+    func update(color: UIColor, pending: Bool = false) {
+        let warm = pending ? UIColor(white: 0.84, alpha: 1.0) : UIColor(red: 1.0, green: 0.81, blue: 0.39, alpha: 1.0)
+        let hot = pending ? UIColor(white: 0.97, alpha: 1.0) : UIColor(red: 1.0, green: 0.97, blue: 0.78, alpha: 1.0)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.halo.colors = [
+            color.withAlphaComponent(0.36).cgColor,
+            color.withAlphaComponent(0.16).cgColor,
+            color.withAlphaComponent(0.045).cgColor,
+            color.withAlphaComponent(0).cgColor
+        ]
+        self.outer.colors = [color.cgColor, color.cgColor, warm.cgColor]
+        self.inner.colors = [warm.cgColor, hot.cgColor]
+        for ember in self.embers {
+            ember.backgroundColor = warm.cgColor
+        }
+        CATransaction.commit()
+    }
+
+    private func silhouette(phase: CGFloat, inner: Bool) -> CGPath {
+        let sway = sin(phase) * 2.4 + sin(phase * 3.0) * 0.8
+        let flicker = cos(phase * 2.0) * 1.6
+        let side = cos(phase * 3.0) * 1.7
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 16.0 + sway, y: 4.0 + flicker))
+        path.addCurve(to: CGPoint(x: 22.0, y: 19.0), control1: CGPoint(x: 15.0 + sway, y: 11.0), control2: CGPoint(x: 25.0, y: 12.0))
+        path.addQuadCurve(to: CGPoint(x: 26.0 + side, y: 14.0 - flicker), control: CGPoint(x: 26.0, y: 18.0))
+        path.addCurve(to: CGPoint(x: 16.0, y: 35.0), control1: CGPoint(x: 34.0 + side, y: 26.0), control2: CGPoint(x: 28.0, y: 35.0))
+        path.addCurve(to: CGPoint(x: 7.0 - side, y: 15.0 + flicker), control1: CGPoint(x: 4.0, y: 35.0), control2: CGPoint(x: 1.0 - side, y: 25.0))
+        path.addQuadCurve(to: CGPoint(x: 10.0, y: 21.0), control: CGPoint(x: 7.0 - side, y: 19.0))
+        path.addCurve(to: CGPoint(x: 16.0 + sway, y: 4.0 + flicker), control1: CGPoint(x: 9.0, y: 14.0), control2: CGPoint(x: 15.0 + sway, y: 11.0))
+        path.closeSubpath()
+        let xScale = self.bounds.width / 32.0
+        let yScale = self.bounds.height / 38.0
+        let scale: CGFloat = inner ? 0.57 : 1.0
+        var transform = CGAffineTransform(a: xScale * scale, b: 0, c: 0, d: yScale * scale, tx: inner ? 7.0 * xScale : 0, ty: inner ? 14.0 * yScale : 0)
+        return path.copy(using: &transform) ?? path
+    }
+
+    @objc private func updateMotion() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.outerShape.path = self.silhouette(phase: 0, inner: false)
+        self.innerShape.path = self.silhouette(phase: 1, inner: true)
+        CATransaction.commit()
+        guard self.window != nil, !UIAccessibility.isReduceMotionEnabled, !self.bounds.isEmpty else {
+            self.outerShape.removeAnimation(forKey: "flame")
+            self.innerShape.removeAnimation(forKey: "flame")
+            for ember in self.embers { ember.removeAnimation(forKey: "rise") }
+            return
+        }
+
+        for (index, shape) in [self.outerShape, self.innerShape].enumerated() {
+            let animation = CAKeyframeAnimation(keyPath: "path")
+            animation.values = (0...32).map { step in
+                self.silhouette(phase: CGFloat(step) * 2.0 * .pi / 32.0 + CGFloat(index), inner: index == 1)
+            }
+            animation.duration = index == 0 ? 1.23 : 0.94
+            animation.repeatCount = .infinity
+            shape.add(animation, forKey: "flame")
+        }
+
+        for (index, ember) in self.embers.enumerated() {
+            let offset = CGFloat(index - 1) * 0.14
+            let rise = CABasicAnimation(keyPath: "position")
+            rise.fromValue = CGPoint(x: self.bounds.width * (0.50 + offset), y: self.bounds.height * 0.59)
+            rise.toValue = CGPoint(x: self.bounds.width * (0.50 + offset * 1.95), y: self.bounds.height * 0.04)
+            let fade = CAKeyframeAnimation(keyPath: "opacity")
+            fade.values = [0, 0.9, 0.62, 0]
+            fade.keyTimes = [0, 0.23, 0.56, 1]
+            let duration = 0.73 + Double(index) * 0.31
+            rise.duration = duration
+            fade.duration = duration
+            let group = CAAnimationGroup()
+            group.animations = [rise, fade]
+            group.duration = duration
+            group.repeatCount = .infinity
+            group.beginTime = ember.convertTime(CACurrentMediaTime(), from: nil) + Double(index) * 0.19
+            ember.add(group, forKey: "rise")
+        }
+    }
+}
+
+private final class GlassgramStreakBadge: UIView {
+    private let flame = GlassgramStreakFlame(frame: .zero)
+    private let count = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        self.isUserInteractionEnabled = false
+        self.addSubview(self.flame)
+        self.count.font = .monospacedDigitSystemFont(ofSize: 13, weight: .bold)
+        self.count.textColor = .white
+        self.count.adjustsFontSizeToFitWidth = true
+        self.count.minimumScaleFactor = 0.65
+        self.count.layer.shadowColor = UIColor.black.cgColor
+        self.count.layer.shadowOpacity = 0.85
+        self.count.layer.shadowRadius = 2
+        self.count.layer.shadowOffset = .zero
+        self.addSubview(self.count)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let flameWidth = min(29.0, self.bounds.height * 0.9)
+        self.flame.frame = CGRect(x: 0.0, y: 0.0, width: flameWidth, height: self.bounds.height)
+        let countX = flameWidth - 1.0
+        self.count.frame = CGRect(x: countX, y: 0, width: max(0, self.bounds.width - countX), height: self.bounds.height)
+    }
+
+    func flameCenter(in view: UIView) -> CGPoint {
+        self.layoutIfNeeded()
+        return self.flame.convert(CGPoint(x: self.flame.bounds.midX, y: self.flame.bounds.midY), to: view)
+    }
+
+    func update(days: Int, pending: Bool) {
+        self.count.text = String(days)
+        self.flame.update(color: pending ? .systemGray : Self.color(for: days), pending: pending)
+    }
+
+    static func color(for days: Int) -> UIColor {
+        switch days {
+        case 100...: return .systemPurple
+        case 30...: return .systemRed
+        case 7...: return .systemOrange
+        default: return .systemYellow
+        }
+    }
+}
+
+private func glassgramDuckPickerFont(_ style: UIFont.TextStyle, size: CGFloat, weight: UIFont.Weight) -> UIFont {
+    let base = UIFont.systemFont(ofSize: size, weight: weight)
+    let descriptor = base.fontDescriptor.withDesign(.rounded) ?? base.fontDescriptor
+    return UIFontMetrics(forTextStyle: style).scaledFont(for: UIFont(descriptor: descriptor, size: size))
+}
+
+private final class GlassgramStreakDuckView: UIControl {
+    private var sticker: DefaultAnimatedStickerNodeImpl?
+    private var currentSticker: GlassgramDuckSticker?
+    private let backdrop = CAGradientLayer()
+    private let label = UILabel()
+    private let decorations = GlassgramDuckDecorationsView(frame: .zero)
+    private var active = true
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        self.backdrop.cornerRadius = 22
+        self.backdrop.endPoint = CGPoint(x: 1, y: 1)
+        self.layer.addSublayer(self.backdrop)
+        self.addSubview(self.decorations)
+        self.label.font = glassgramDuckPickerFont(.caption1, size: 13, weight: .semibold)
+        self.label.adjustsFontSizeToFitWidth = true
+        self.label.minimumScaleFactor = 0.7
+        self.label.textColor = .white
+        self.label.textAlignment = .center
+        self.label.layer.shadowColor = UIColor.black.cgColor
+        self.label.layer.shadowOpacity = 0.9
+        self.label.layer.shadowRadius = 2
+        self.addSubview(self.label)
+        self.isAccessibilityElement = true
+        self.accessibilityTraits = .button
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let side = max(0, min(self.bounds.width, self.bounds.height - 19))
+        let icon = CGRect(x: (self.bounds.width - side) / 2, y: (self.bounds.height - 19 - side) / 2, width: side, height: side)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.backdrop.frame = self.bounds
+        CATransaction.commit()
+        self.sticker?.view.frame = icon
+        self.sticker?.updateLayout(size: icon.size)
+        self.decorations.frame = icon
+        self.label.frame = CGRect(x: 0, y: icon.maxY, width: self.bounds.width, height: 19)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        self.sticker?.visibility = self.active && self.window != nil
+    }
+
+    func update(outfit: GlassgramDuckOutfit, active: Bool) {
+        self.active = active
+        self.isHidden = !active
+        if self.currentSticker != outfit.sticker {
+            self.sticker?.visibility = false
+            self.sticker?.reset()
+            self.sticker?.view.removeFromSuperview()
+            let sticker = DefaultAnimatedStickerNodeImpl()
+            sticker.overrideVisibility = true
+            sticker.view.isUserInteractionEnabled = false
+            self.insertSubview(sticker.view, belowSubview: self.decorations)
+            sticker.setup(source: AnimatedStickerNodeLocalFileSource(name: outfit.sticker.asset), width: 256, height: 256, playbackMode: .loop, mode: .direct(cachePathPrefix: nil))
+            self.sticker = sticker
+            self.currentSticker = outfit.sticker
+            self.setNeedsLayout()
+        }
+        self.sticker?.visibility = active && self.window != nil
+        self.label.text = outfit.name
+        self.accessibilityLabel = outfit.name
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.backdrop.colors = outfit.backdrop.colors
+        CATransaction.commit()
+        self.decorations.update(outfit.decoration)
+    }
+
+    func animateSelection(direction: Int) {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        self.transform = CGAffineTransform(translationX: CGFloat(direction) * 28, y: 0)
+        self.alpha = 0.55
+        UIView.animate(withDuration: 0.32, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.transform = .identity
+            self.alpha = 1
+        }
+    }
+
+}
+
+
+private enum GlassgramDuckSticker: Int, CaseIterable {
+    case confetti = 3, gingerbread = 7, cocoa = 9, snowball = 18, spark = 39
+    case magician = 59, santa = 63, present = 57, frost = 77, stargazer = 84
+
+    var title: String {
+        switch self {
+        case .confetti: return "Конфетти"
+        case .gingerbread: return "Пряник"
+        case .cocoa: return "Какао"
+        case .snowball: return "Снежок"
+        case .spark: return "Искорка"
+        case .magician: return "Фокусник"
+        case .santa: return "Санта Кряк"
+        case .present: return "Подарочек"
+        case .frost: return "Морозик"
+        case .stargazer: return "Звездочёт"
+        }
+    }
+
+    var asset: String { "GlassgramDuckSticker" + String(self.rawValue) }
+}
+
+private enum GlassgramDuckBackdrop: String, CaseIterable {
+    case clear, midnight, aurora, cranberry
+
+    var title: String {
+        switch self {
+        case .clear: return "Прозрачный"
+        case .midnight: return "Зимняя ночь"
+        case .aurora: return "Северное сияние"
+        case .cranberry: return "Клюквенный"
+        }
+    }
+
+    var colors: [CGColor] {
+        switch self {
+        case .clear:
+            return [UIColor.clear.cgColor, UIColor.clear.cgColor]
+        case .midnight:
+            return [UIColor(red: 0.35, green: 0.33, blue: 0.68, alpha: 0.84).cgColor, UIColor(red: 0.10, green: 0.15, blue: 0.33, alpha: 0.88).cgColor]
+        case .aurora:
+            return [UIColor(red: 0.24, green: 0.73, blue: 0.64, alpha: 0.83).cgColor, UIColor(red: 0.10, green: 0.19, blue: 0.40, alpha: 0.88).cgColor]
+        case .cranberry:
+            return [UIColor(red: 0.82, green: 0.32, blue: 0.49, alpha: 0.86).cgColor, UIColor(red: 0.30, green: 0.11, blue: 0.34, alpha: 0.89).cgColor]
+        }
+    }
+}
+
+private enum GlassgramDuckDecoration: String, CaseIterable {
+    case none, snowfall, sparks
+
+    var title: String {
+        switch self {
+        case .none: return "Без эффектов"
+        case .snowfall: return "Снег"
+        case .sparks: return "Искры"
+        }
+    }
+
+    var symbol: String? {
+        switch self {
+        case .none: return nil
+        case .snowfall: return "snowflake"
+        case .sparks: return "sparkle"
+        }
+    }
+
+    var color: UIColor {
+        return self == .sparks ? UIColor(red: 1.0, green: 0.79, blue: 0.39, alpha: 1) : .white
+    }
+}
+
+private struct GlassgramDuckOutfit {
+    var name: String
+    var sticker: GlassgramDuckSticker
+    var backdrop: GlassgramDuckBackdrop
+    var decoration: GlassgramDuckDecoration
+
+    init(key: String) {
+        let defaults = UserDefaults.standard
+        self.sticker = GlassgramDuckSticker(rawValue: defaults.integer(forKey: key + ".sticker")) ?? .stargazer
+        self.name = defaults.string(forKey: key + ".name") ?? self.sticker.title
+        self.backdrop = defaults.string(forKey: key + ".backdrop").flatMap(GlassgramDuckBackdrop.init(rawValue:)) ?? .clear
+        self.decoration = defaults.string(forKey: key + ".decoration").flatMap(GlassgramDuckDecoration.init(rawValue:))
+            ?? (defaults.bool(forKey: key + ".glow") ? .sparks : .none)
+    }
+
+    func save(key: String) {
+        let defaults = UserDefaults.standard
+        defaults.set(self.name, forKey: key + ".name")
+        defaults.set(self.sticker.rawValue, forKey: key + ".sticker")
+        defaults.set(self.backdrop.rawValue, forKey: key + ".backdrop")
+        defaults.set(self.decoration.rawValue, forKey: key + ".decoration")
+    }
+}
+
+private final class GlassgramDuckDecorationsView: UIView {
+    private let icons = (0..<6).map { _ in UIImageView() }
+    private var decoration: GlassgramDuckDecoration = .none
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        self.isUserInteractionEnabled = false
+        for icon in self.icons {
+            icon.contentMode = .scaleAspectFit
+            self.addSubview(icon)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let positions: [CGPoint] = [
+            CGPoint(x: 0.15, y: 0.23), CGPoint(x: 0.83, y: 0.26),
+            CGPoint(x: 0.11, y: 0.58), CGPoint(x: 0.86, y: 0.60),
+            CGPoint(x: 0.26, y: 0.79), CGPoint(x: 0.73, y: 0.14)
+        ]
+        for (index, icon) in self.icons.enumerated() {
+            let position = positions[index]
+            let side = self.bounds.width * (index.isMultiple(of: 2) ? 0.085 : 0.06)
+            icon.frame = CGRect(x: position.x * self.bounds.width - side / 2, y: position.y * self.bounds.height - side / 2, width: side, height: side)
+        }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        self.animateDecorations()
+    }
+
+    func update(_ decoration: GlassgramDuckDecoration) {
+        guard self.decoration != decoration else { return }
+        self.decoration = decoration
+        for icon in self.icons {
+            icon.image = decoration.symbol.flatMap { UIImage(systemName: $0) }
+            icon.tintColor = decoration.color
+        }
+        self.animateDecorations()
+    }
+
+    private func animateDecorations() {
+        for (index, icon) in self.icons.enumerated() {
+            icon.layer.removeAnimation(forKey: "shimmer")
+            guard self.window != nil, self.decoration != .none, !UIAccessibility.isReduceMotionEnabled else { continue }
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 0.25
+            pulse.toValue = 0.95
+            pulse.duration = 0.8 + Double(index) * 0.17
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            icon.layer.add(pulse, forKey: "shimmer")
+        }
+    }
+}
+
+private final class GlassgramDuckPickerController: UIViewController {
+    private let key: String
+    private var outfit: GlassgramDuckOutfit
+    private let preview = GlassgramStreakDuckView(frame: .zero)
+    private let categories = UISegmentedControl(items: ["Стикеры", "Фон", "Оформление"])
+    private let nameField = UITextField()
+    private let itemName = UILabel()
+    private let page = UIPageControl()
+    private let lighting = CAGradientLayer()
+
+    private func glassPanel(_ content: UIView, cornerRadius: CGFloat, inset: CGFloat) -> UIView {
+        let effect: UIVisualEffect
+        if #available(iOS 26.0, *) {
+            effect = UIGlassEffect(style: .regular)
+        } else {
+            effect = UIBlurEffect(style: .systemThinMaterialDark)
+        }
+        let panel = UIVisualEffectView(effect: effect)
+        panel.layer.cornerRadius = cornerRadius
+        panel.layer.cornerCurve = .continuous
+        panel.clipsToBounds = true
+        panel.contentView.addSubview(content)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            content.topAnchor.constraint(equalTo: panel.contentView.topAnchor, constant: inset),
+            content.bottomAnchor.constraint(equalTo: panel.contentView.bottomAnchor, constant: -inset),
+            content.leadingAnchor.constraint(equalTo: panel.contentView.leadingAnchor, constant: inset),
+            content.trailingAnchor.constraint(equalTo: panel.contentView.trailingAnchor, constant: -inset)
+        ])
+        return panel
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        self.lighting.frame = self.view.bounds
+    }
+
+    init(key: String) {
+        self.key = key
+        self.outfit = GlassgramDuckOutfit(key: key)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        self.title = "Выбор утки"
+        self.overrideUserInterfaceStyle = .dark
+        self.view.backgroundColor = UIColor(red: 0.05, green: 0.06, blue: 0.13, alpha: 1)
+        self.lighting.type = .radial
+        self.lighting.startPoint = CGPoint(x: 0.52, y: 0.37)
+        self.lighting.endPoint = CGPoint(x: 1.12, y: 0.84)
+        self.lighting.colors = [
+            UIColor(red: 0.38, green: 0.33, blue: 0.68, alpha: 1).cgColor,
+            UIColor(red: 0.13, green: 0.18, blue: 0.35, alpha: 1).cgColor,
+            UIColor(red: 0.05, green: 0.06, blue: 0.13, alpha: 1).cgColor
+        ]
+        self.view.layer.insertSublayer(self.lighting, at: 0)
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithTransparentBackground()
+        appearance.titleTextAttributes = [
+            .foregroundColor: UIColor.white,
+            .font: glassgramDuckPickerFont(.headline, size: 18, weight: .bold)
+        ]
+        self.navigationController?.navigationBar.standardAppearance = appearance
+        self.navigationController?.navigationBar.scrollEdgeAppearance = appearance
+        self.navigationController?.navigationBar.tintColor = .white
+        self.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(self.cancel))
+        self.navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(self.save))
+
+        let scroll = UIScrollView()
+        scroll.keyboardDismissMode = .interactive
+        self.view.addSubview(scroll)
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 16
+        scroll.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: self.view.bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: self.view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: self.view.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 16),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -24),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -20),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
+        ])
+
+        self.nameField.text = self.outfit.name
+        self.nameField.placeholder = "Имя утки"
+        self.nameField.borderStyle = .none
+        self.nameField.font = glassgramDuckPickerFont(.body, size: 17, weight: .medium)
+        self.nameField.adjustsFontForContentSizeCategory = true
+        self.nameField.textAlignment = .center
+        self.nameField.clearButtonMode = .whileEditing
+        self.nameField.addTarget(self, action: #selector(self.nameChanged), for: .editingChanged)
+
+        let stage = UIView()
+        stack.addArrangedSubview(stage)
+        stage.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor, multiplier: 0.58).isActive = true
+        stage.addSubview(self.preview)
+        self.preview.isUserInteractionEnabled = false
+        self.preview.isAccessibilityElement = false
+        self.preview.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            self.preview.centerXAnchor.constraint(equalTo: stage.centerXAnchor),
+            self.preview.centerYAnchor.constraint(equalTo: stage.centerYAnchor),
+            self.preview.heightAnchor.constraint(equalTo: stage.heightAnchor, multiplier: 0.87),
+            self.preview.widthAnchor.constraint(equalTo: stage.widthAnchor, multiplier: 0.94),
+            self.preview.widthAnchor.constraint(lessThanOrEqualTo: stage.widthAnchor)
+        ])
+        for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(self.swipe(_:)))
+            swipe.direction = direction
+            stage.addGestureRecognizer(swipe)
+        }
+
+        let categoryFont = glassgramDuckPickerFont(.subheadline, size: 14, weight: .semibold)
+        self.categories.setTitleTextAttributes([.font: categoryFont], for: .normal)
+        self.categories.selectedSegmentIndex = 0
+        self.categories.addTarget(self, action: #selector(self.categoryChanged), for: .valueChanged)
+        stack.addArrangedSubview(self.glassPanel(self.categories, cornerRadius: 24, inset: 5))
+
+        let previous = UIButton(type: .system)
+        previous.setImage(UIImage(systemName: "chevron.left"), for: .normal)
+        previous.accessibilityLabel = "Предыдущий вариант"
+        previous.addTarget(self, action: #selector(self.previous), for: .touchUpInside)
+        let next = UIButton(type: .system)
+        next.setImage(UIImage(systemName: "chevron.right"), for: .normal)
+        next.accessibilityLabel = "Следующий вариант"
+        next.addTarget(self, action: #selector(self.next), for: .touchUpInside)
+        for button in [previous, next] {
+            button.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        }
+        self.itemName.textAlignment = .center
+        self.itemName.font = glassgramDuckPickerFont(.title3, size: 20, weight: .bold)
+        self.itemName.adjustsFontForContentSizeCategory = true
+        self.itemName.adjustsFontSizeToFitWidth = true
+        self.itemName.minimumScaleFactor = 0.7
+        let navigation = UIStackView(arrangedSubviews: [previous, self.itemName, next])
+        navigation.alignment = .center
+        self.page.isUserInteractionEnabled = false
+        self.page.pageIndicatorTintColor = UIColor.white.withAlphaComponent(0.25)
+        self.page.currentPageIndicatorTintColor = .white
+        let carousel = UIStackView(arrangedSubviews: [navigation, self.page])
+        carousel.axis = .vertical
+        carousel.spacing = 0
+        stack.addArrangedSubview(self.glassPanel(carousel, cornerRadius: 27, inset: 6))
+        self.nameField.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        stack.addArrangedSubview(self.glassPanel(self.nameField, cornerRadius: 24, inset: 9))
+        self.refresh()
+    }
+
+    private var items: [String] {
+        switch self.categories.selectedSegmentIndex {
+        case 0: return GlassgramDuckSticker.allCases.map { $0.title }
+        case 1: return GlassgramDuckBackdrop.allCases.map { $0.title }
+        default: return GlassgramDuckDecoration.allCases.map { $0.title }
+        }
+    }
+
+    private var selected: Int {
+        switch self.categories.selectedSegmentIndex {
+        case 0: return GlassgramDuckSticker.allCases.firstIndex(of: self.outfit.sticker) ?? 0
+        case 1: return GlassgramDuckBackdrop.allCases.firstIndex(of: self.outfit.backdrop) ?? 0
+        default: return GlassgramDuckDecoration.allCases.firstIndex(of: self.outfit.decoration) ?? 0
+        }
+    }
+
+    private func cycle(by step: Int) {
+        let count = self.items.count
+        let index = (self.selected + step + count) % count
+        switch self.categories.selectedSegmentIndex {
+        case 0:
+            let previous = self.outfit.sticker
+            self.outfit.sticker = GlassgramDuckSticker.allCases[index]
+            if self.outfit.name == previous.title {
+                self.outfit.name = self.outfit.sticker.title
+                self.nameField.text = self.outfit.name
+            }
+        case 1:
+            self.outfit.backdrop = GlassgramDuckBackdrop.allCases[index]
+        default:
+            self.outfit.decoration = GlassgramDuckDecoration.allCases[index]
+        }
+        self.refresh()
+        self.preview.animateSelection(direction: step)
+    }
+
+    private func refresh() {
+        self.preview.update(outfit: self.outfit, active: true)
+        self.itemName.text = self.items[self.selected]
+        self.page.numberOfPages = self.items.count
+        self.page.currentPage = self.selected
+    }
+
+    @objc private func swipe(_ recognizer: UISwipeGestureRecognizer) {
+        self.cycle(by: recognizer.direction == .left ? 1 : -1)
+    }
+    @objc private func previous() { self.cycle(by: -1) }
+    @objc private func next() { self.cycle(by: 1) }
+    @objc private func categoryChanged() { self.refresh() }
+    @objc private func nameChanged() {
+        let name = self.nameField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.outfit.name = name.isEmpty ? self.outfit.sticker.title : String(name.prefix(24))
+        self.refresh()
+    }
+    @objc private func cancel() { self.dismiss(animated: true) }
+    @objc private func save() {
+        self.nameChanged()
+        self.outfit.save(key: self.key)
+        NotificationCenter.default.post(name: Notification.Name("GlassgramStreakSettingsChanged"), object: nil)
+        self.dismiss(animated: true)
+    }
+}
+
+
+extension ChatControllerNode {
+    @objc private func glassgramStreakSettingsChanged() {
+        self.requestLayout(.immediate)
+    }
+
+    private func glassgramTrackStreakMessages() {
+        guard case let .peer(peerId) = self.chatLocation, peerId.namespace == Namespaces.Peer.CloudUser,
+              peerId != self.context.account.peerId else { return }
+        let location = self.context.chatLocationInput(for: self.chatLocation, contextHolder: self.chatLocationContextHolder)
+        self.glassgramStreakHistory.set((self.context.account.viewTracker.aroundMessageHistoryViewForLocation(
+            location, index: .upperBound, anchorIndex: .upperBound, count: 1000,
+            clipHoles: false, fixedCombinedReadStates: nil, tag: nil
+        )
+        |> deliverOnMainQueue).start(next: { [weak self] view, _, _ in
+            guard let self else { return }
+            let key = self.glassgramStreakDuckKey + ".activity"
+            let defaults = UserDefaults.standard
+            var activity = defaults.dictionary(forKey: key) as? [String: Int] ?? [:]
+            let calendar = Calendar.current
+            for entry in view.entries {
+                let message = entry.message
+                guard message.id.namespace == Namespaces.Message.Cloud,
+                      !message.media.contains(where: { $0 is TelegramMediaAction }) else { continue }
+                let day = calendar.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(message.timestamp)))
+                let dayKey = String(Int(day.timeIntervalSince1970))
+                let direction = message.flags.contains(.Incoming) ? 1 : 2
+                activity[dayKey, default: 0] |= direction
+            }
+            if activity != (defaults.dictionary(forKey: key) as? [String: Int] ?? [:]) {
+                defaults.set(activity, forKey: key)
+            }
+            self.requestLayout(.immediate)
+        }))
+    }
+
+    private func glassgramStreakDays() -> Int {
+        let defaults = UserDefaults.standard
+        let key = self.glassgramStreakDuckKey
+        if let manual = defaults.object(forKey: key + ".days") as? Int {
+            return manual
+        }
+        let activity = defaults.dictionary(forKey: key + ".activity") as? [String: Int] ?? [:]
+        let calendar = Calendar.current
+        var date = calendar.startOfDay(for: Date())
+        if activity[String(Int(date.timeIntervalSince1970))] != 3,
+           let yesterday = calendar.date(byAdding: .day, value: -1, to: date) {
+            date = yesterday
+        }
+        var days = 0
+        while activity[String(Int(date.timeIntervalSince1970))] == 3 {
+            days += 1
+            guard let previous = calendar.date(byAdding: .day, value: -1, to: date) else { break }
+            date = previous
+        }
+        return days
+    }
+
+    private func glassgramCelebrateStreak(days: Int) {
+        let defaults = UserDefaults.standard
+        let key = self.glassgramStreakDuckKey + ".milestone"
+        let tier = days >= 100 ? 3 : days >= 30 ? 2 : days >= 7 ? 1 : 0
+        let previous = defaults.object(forKey: key) as? Int
+        guard previous != tier else { return }
+        let enabled = defaults.object(forKey: "glassgram.streak.celebration") as? Bool ?? true
+        if let previous, tier > previous, enabled, self.view.window != nil {
+            let overlay = GlassgramStreakCelebration(frame: self.view.bounds)
+            overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            self.view.addSubview(overlay)
+            let badge = self.glassgramStreakBadge
+            let origin = badge.window == self.view.window ? badge.flameCenter(in: overlay) : nil
+            overlay.show(days: days, origin: origin)
+        } else if let previous, tier > previous, enabled {
+            return
+        }
+        defaults.set(tier, forKey: key)
+    }
+
+    private func glassgramUpdateStreak(layout: ContainerViewLayout, top: CGFloat) {
+        let defaults = UserDefaults.standard
+        let days = self.glassgramStreakDays()
+        let enabled = defaults.bool(forKey: "glassgram.streak.enabled")
+        if enabled, days == 0, defaults.object(forKey: self.glassgramStreakDuckKey + ".milestone") != nil {
+            defaults.set(0, forKey: self.glassgramStreakDuckKey + ".milestone")
+        }
+        guard enabled, days > 0,
+              case let .peer(peerId) = self.chatLocation, peerId.namespace == Namespaces.Peer.CloudUser,
+              peerId != self.context.account.peerId else {
+            self.glassgramStreakBadge.removeFromSuperview()
+            self.glassgramStreakDuck.removeFromSuperview()
+            return
+        }
+        let duck = self.glassgramStreakDuck
+        let key = self.glassgramStreakDuckKey
+        duck.update(outfit: GlassgramDuckOutfit(key: key), active: true)
+        duck.frame = CGRect(x: layout.size.width - layout.safeInsets.right - 120, y: top + 5, width: 110, height: 118)
+        if duck.superview == nil {
+            duck.addTarget(self, action: #selector(self.glassgramEditStreakDuck), for: .touchUpInside)
+            self.contentContainerNode.contentNode.view.insertSubview(duck, belowSubview: self.navigateButtons.view)
+        }
+        let badge = self.glassgramStreakBadge
+        if let titleView = self.controller?.chatTitleView {
+            let pill = titleView.glassPillFrame ?? titleView.bounds
+            let height = min(33.0, pill.height)
+            let width = min(pill.width * 0.40, CGFloat(31 + String(days).count * 8))
+            if badge.superview !== titleView { titleView.addSubview(badge) }
+            let key = self.glassgramStreakDuckKey
+            let today = Calendar.current.startOfDay(for: Date())
+            let activity = defaults.dictionary(forKey: key + ".activity") as? [String: Int] ?? [:]
+            let pending = defaults.object(forKey: key + ".days") == nil
+                && activity[String(Int(today.timeIntervalSince1970))] != 3
+            badge.update(days: days, pending: pending)
+            badge.frame = CGRect(x: pill.maxX - width - 8, y: pill.midY - height / 2, width: width, height: height)
+        } else {
+            badge.removeFromSuperview()
+        }
+        self.glassgramCelebrateStreak(days: days)
+    }
+
+    private var glassgramStreakDuckKey: String {
+        return "glassgram.streak.duck." + String(self.context.account.peerId.toInt64()) + "." + String(self.chatLocation.peerId?.toInt64() ?? 0)
+    }
+
+    @objc private func glassgramEditStreakDuck() {
+        guard let controller = self.controller else { return }
+        self.glassgramPresentStreakDuckSettings(from: controller)
+    }
+
+    private func glassgramPresentStreakDuckSettings(from controller: UIViewController) {
+        let wardrobe = GlassgramDuckPickerController(key: self.glassgramStreakDuckKey)
+        let navigation = UINavigationController(rootViewController: wardrobe)
+        navigation.modalPresentationStyle = .fullScreen
+        controller.present(navigation, animated: true)
+    }
+}
+
+
+private final class GlassgramStreakCelebration: UIView {
+    private let glow = CAGradientLayer()
+    private let flame = GlassgramStreakFlame(frame: .zero)
+    private let oldNumber = UILabel()
+    private let newNumber = UILabel()
+    private let caption = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        self.isUserInteractionEnabled = false
+        self.accessibilityElementsHidden = true
+        self.backgroundColor = UIColor(red: 0.045, green: 0.034, blue: 0.075, alpha: 0.91)
+        self.glow.type = .radial
+        self.glow.startPoint = CGPoint(x: 0.5, y: 0.5)
+        self.glow.endPoint = CGPoint(x: 0.98, y: 0.98)
+        self.glow.locations = [0, 0.46, 1]
+        self.layer.addSublayer(self.glow)
+        self.addSubview(self.flame)
+        for label in [self.oldNumber, self.newNumber] {
+            label.textAlignment = .center
+            label.font = .monospacedDigitSystemFont(ofSize: 76, weight: .bold)
+            label.textColor = UIColor(red: 1.0, green: 0.98, blue: 0.90, alpha: 1.0)
+            label.adjustsFontSizeToFitWidth = true
+            label.minimumScaleFactor = 0.4
+            self.addSubview(label)
+        }
+        self.caption.text = "ДНЕЙ ПОДРЯД"
+        self.caption.textAlignment = .center
+        self.caption.font = glassgramDuckPickerFont(.headline, size: 15, weight: .bold)
+        self.caption.textColor = UIColor(red: 0.96, green: 0.79, blue: 0.59, alpha: 1.0)
+        self.addSubview(self.caption)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let center = CGPoint(x: self.bounds.midX, y: self.bounds.height * 0.385)
+        let side = min(150.0, self.bounds.height * 0.24, self.bounds.width * 0.45)
+        for label in [self.oldNumber, self.newNumber] {
+            label.bounds = CGRect(x: 0, y: 0, width: self.bounds.width - 40, height: 94)
+            label.center = CGPoint(x: center.x, y: center.y + side * 0.83)
+        }
+        self.caption.bounds = CGRect(x: 0, y: 0, width: self.bounds.width - 40, height: 28)
+        self.caption.center = CGPoint(x: center.x, y: center.y + side * 0.83 + 56)
+        self.flame.bounds = CGRect(x: 0, y: 0, width: side * 0.90, height: side)
+        self.flame.center = center
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.glow.frame = CGRect(x: center.x - side * 1.65, y: center.y - side * 1.59, width: side * 3.3, height: side * 3.3)
+        CATransaction.commit()
+    }
+
+    func show(days: Int, origin: CGPoint?) {
+        self.layoutIfNeeded()
+        let oldColor = GlassgramStreakBadge.color(for: max(1, days - 1))
+        let color = GlassgramStreakBadge.color(for: days)
+        let end = self.flame.center
+        let start = origin ?? CGPoint(x: end.x, y: max(self.safeAreaInsets.top, end.y * 0.24))
+        self.oldNumber.text = String(max(1, days - 1))
+        self.newNumber.text = String(days)
+        self.alpha = 0
+        self.glow.opacity = 0
+        self.glow.colors = [color.withAlphaComponent(0.65).cgColor, color.withAlphaComponent(0.16).cgColor, color.withAlphaComponent(0).cgColor]
+
+        if UIAccessibility.isReduceMotionEnabled {
+            self.oldNumber.alpha = 0
+            self.flame.update(color: color)
+            self.glow.opacity = 1
+            UIView.animate(withDuration: 0.22) { self.alpha = 1 }
+            self.dismiss(after: 1.65)
+            return
+        }
+
+        self.flame.update(color: oldColor)
+        self.oldNumber.alpha = 0
+        self.oldNumber.transform = CGAffineTransform(translationX: 0, y: 18)
+        self.newNumber.alpha = 0
+        self.newNumber.transform = CGAffineTransform(translationX: 0, y: 30)
+        self.caption.alpha = 0
+        self.caption.transform = CGAffineTransform(translationX: 0, y: 10)
+
+        let flyIn = CGMutablePath()
+        flyIn.move(to: start)
+        flyIn.addQuadCurve(to: end, control: CGPoint(x: end.x - self.flame.bounds.width * 0.65, y: start.y + (end.y - start.y) * 0.15))
+        let flight = CAKeyframeAnimation(keyPath: "position")
+        flight.path = flyIn
+        flight.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        let growth = CAKeyframeAnimation(keyPath: "transform.scale")
+        growth.values = [0.07, 0.27, 1.12, 1.0]
+        growth.keyTimes = [0, 0.45, 0.84, 1]
+        for animation in [flight, growth] {
+            animation.duration = 0.76
+        }
+        let arrival = CAAnimationGroup()
+        arrival.animations = [flight, growth]
+        arrival.duration = 0.76
+        self.flame.layer.add(arrival, forKey: "flight")
+        self.addTrail(from: start, to: end, color: oldColor)
+
+        UIView.animate(withDuration: 0.58, delay: 0, options: .curveEaseOut) {
+            self.alpha = 1
+        }
+        let glowArrival = CABasicAnimation(keyPath: "opacity")
+        glowArrival.fromValue = 0
+        glowArrival.toValue = 0.85
+        glowArrival.duration = 0.65
+        self.glow.opacity = 0.85
+        self.glow.add(glowArrival, forKey: "arrival")
+        UIView.animate(withDuration: 0.24, delay: 0.62, options: .curveEaseOut) {
+            self.oldNumber.alpha = 1
+            self.oldNumber.transform = .identity
+        }
+        UIView.animate(withDuration: 0.22, delay: 1.11, options: .curveEaseIn) {
+            self.oldNumber.alpha = 0
+            self.oldNumber.transform = CGAffineTransform(translationX: 0, y: -25)
+        }
+        UIView.animate(withDuration: 0.38, delay: 1.12, usingSpringWithDamping: 0.66, initialSpringVelocity: 0.5, options: []) {
+            self.newNumber.alpha = 1
+            self.newNumber.transform = .identity
+        }
+        UIView.animate(withDuration: 0.25, delay: 1.38, options: .curveEaseOut) {
+            self.caption.alpha = 1
+            self.caption.transform = .identity
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.11) { [weak self] in
+            guard let self, self.window != nil else { return }
+            self.flame.update(color: color)
+            let flash = CAKeyframeAnimation(keyPath: "opacity")
+            flash.values = [0.85, 1.0, 0.85]
+            flash.duration = 0.64
+            self.glow.add(flash, forKey: "flash")
+            UIView.animateKeyframes(withDuration: 0.48, delay: 0, options: []) {
+                UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 0.29) {
+                    self.flame.transform = CGAffineTransform(scaleX: 1.16, y: 1.16)
+                }
+                UIView.addKeyframe(withRelativeStartTime: 0.29, relativeDuration: 0.71) {
+                    self.flame.transform = .identity
+                }
+            }
+            let center = self.flame.center
+            self.addWave(center: center, color: color, delay: 0)
+            self.addWave(center: center, color: color, delay: 0.17)
+            self.addSparks(center: center, color: color)
+        }
+        self.dismiss(after: 2.85)
+    }
+
+    private func addTrail(from start: CGPoint, to end: CGPoint, color: UIColor) {
+        let control = CGPoint(x: end.x - self.flame.bounds.width * 0.65, y: start.y + (end.y - start.y) * 0.15)
+        for index in 1...11 {
+            let time = CGFloat(index) / 12
+            let inverse = 1 - time
+            let x = inverse * inverse * start.x + 2 * inverse * time * control.x + time * time * end.x
+            let y = inverse * inverse * start.y + 2 * inverse * time * control.y + time * time * end.y
+            let spark = self.makeSpark(at: CGPoint(x: x, y: y), size: 2 + time * 4, color: color, pointed: index.isMultiple(of: 3))
+            UIView.animateKeyframes(withDuration: 0.31, delay: Double(time) * 0.68, options: [], animations: {
+                UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 0.23) { spark.alpha = 0.94 }
+                UIView.addKeyframe(withRelativeStartTime: 0.23, relativeDuration: 0.77) {
+                    spark.alpha = 0
+                    spark.transform = CGAffineTransform(translationX: -4, y: 6).scaledBy(x: 0.28, y: 0.28)
+                }
+            }, completion: { _ in spark.removeFromSuperview() })
+        }
+    }
+
+    private func addWave(center: CGPoint, color: UIColor, delay: Double) {
+        let radius = min(self.bounds.width * 0.48, self.flame.bounds.height * 1.27)
+        let ring = UIView(frame: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+        ring.layer.cornerRadius = radius
+        ring.layer.borderColor = color.withAlphaComponent(0.72).cgColor
+        ring.layer.borderWidth = 1
+        ring.transform = CGAffineTransform(scaleX: 0.25, y: 0.25)
+        ring.alpha = 0
+        self.insertSubview(ring, belowSubview: self.flame)
+        UIView.animateKeyframes(withDuration: 0.83, delay: delay, options: [], animations: {
+            UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 0.13) { ring.alpha = 0.8 }
+            UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 1) { ring.transform = .identity }
+            UIView.addKeyframe(withRelativeStartTime: 0.13, relativeDuration: 0.87) { ring.alpha = 0 }
+        }, completion: { _ in ring.removeFromSuperview() })
+    }
+
+    private func addSparks(center: CGPoint, color: UIColor) {
+        let warm = UIColor(red: 1.0, green: 0.88, blue: 0.64, alpha: 1.0)
+        let radius = min(self.bounds.width, self.bounds.height) * 0.49
+        for index in 0..<38 {
+            let angle = CGFloat(index) * 2.399963
+            let distance = radius * (0.32 + CGFloat((index * 17) % 35) / 50)
+            let dx = cos(angle)
+            let dy = sin(angle)
+            let start = CGPoint(x: center.x + dx * 23, y: center.y + dy * 23)
+            let spark = self.makeSpark(at: start, size: CGFloat(3 + (index * 7) % 6), color: index.isMultiple(of: 3) ? color : warm, pointed: index.isMultiple(of: 4))
+            let duration = 0.64 + Double(index % 7) * 0.11
+            let delay = Double(index % 9) * 0.022
+            UIView.animateKeyframes(withDuration: duration, delay: delay, options: [], animations: {
+                UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 0.16) { spark.alpha = 1 }
+                UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 0.53) {
+                    spark.center = CGPoint(x: start.x + dx * distance * 0.80, y: start.y + dy * distance * 0.67)
+                }
+                UIView.addKeyframe(withRelativeStartTime: 0.49, relativeDuration: 0.51) {
+                    spark.alpha = 0
+                    spark.center = CGPoint(x: start.x + dx * distance, y: start.y + dy * distance * 0.81 + 21)
+                    spark.transform = CGAffineTransform(scaleX: 0.4, y: 0.4)
+                }
+            }, completion: { _ in spark.removeFromSuperview() })
+        }
+    }
+
+    private func makeSpark(at point: CGPoint, size: CGFloat, color: UIColor, pointed: Bool) -> UIView {
+        let spark = UIView(frame: CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size))
+        spark.alpha = 0
+        if pointed {
+            let path = CGMutablePath()
+            let middle = size / 2
+            let inset = size * 0.14
+            path.move(to: CGPoint(x: middle, y: 0))
+            for vertex in [
+                CGPoint(x: middle + inset, y: middle - inset), CGPoint(x: size, y: middle),
+                CGPoint(x: middle + inset, y: middle + inset), CGPoint(x: middle, y: size),
+                CGPoint(x: middle - inset, y: middle + inset), CGPoint(x: 0, y: middle),
+                CGPoint(x: middle - inset, y: middle - inset)
+            ] {
+                path.addLine(to: vertex)
+            }
+            path.closeSubpath()
+            let star = CAShapeLayer()
+            star.path = path
+            star.fillColor = color.cgColor
+            spark.layer.addSublayer(star)
+        } else {
+            spark.backgroundColor = color
+            spark.layer.cornerRadius = size / 2
+        }
+        self.insertSubview(spark, belowSubview: self.flame)
+        return spark
+    }
+
+    private func dismiss(after delay: TimeInterval) {
+        UIView.animate(withDuration: 0.59, delay: delay, options: [.curveEaseInOut], animations: {
+            self.alpha = 0
+        }, completion: { _ in self.removeFromSuperview() })
+    }
+}

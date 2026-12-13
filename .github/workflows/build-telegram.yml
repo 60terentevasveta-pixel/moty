@@ -1007,6 +1007,8 @@ jobs:
           settings_class = '''final class GlassgramHeaderSettingsController: UITableViewController {
               private let majorKey = "glassgram.global.major"
               private let onlineKey = "glassgram.global.online"
+              var streakDaysKey: String?
+              var streakDuckSettings: ((UIViewController) -> Void)?
               private let figureResultKey = "glassgram.craft.figureResult"
               private var hasCraftSettings: Bool { return __GLASSGRAM_CRAFT_ENABLED__ }
               override func viewDidLoad() {
@@ -1016,7 +1018,7 @@ jobs:
                   tableView.tableFooterView = UIView()
               }
               override func numberOfSections(in tableView: UITableView) -> Int { 1 }
-              override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { self.hasCraftSettings ? 3 : 2 }
+              override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { self.hasCraftSettings ? (self.streakDaysKey == nil ? 5 : 7) : 2 }
               override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
                   return "Параметры действуют глобально во всех личных переписках и сохраняются после перезапуска. Изменяется только отображение на этом устройстве."
               }
@@ -1024,6 +1026,34 @@ jobs:
                   let cell = tableView.dequeueReusableCell(withIdentifier: "headerSetting", for: indexPath)
                   cell.accessoryView = nil
                   cell.accessoryType = .none
+                  if indexPath.row >= 3 {
+                      let defaults = UserDefaults.standard
+                      if indexPath.row == 3 {
+                          let toggle = UISwitch()
+                          toggle.isOn = defaults.bool(forKey: "glassgram.streak.enabled")
+                          toggle.addTarget(self, action: #selector(self.streakToggled(_:)), for: .valueChanged)
+                          cell.textLabel?.text = "Показывать серийку"
+                          cell.accessoryView = toggle
+                          cell.selectionStyle = .none
+                      } else if indexPath.row == 4 {
+                          let toggle = UISwitch()
+                          toggle.isOn = defaults.object(forKey: "glassgram.streak.celebration") as? Bool ?? true
+                          toggle.addTarget(self, action: #selector(self.streakCelebrationToggled(_:)), for: .valueChanged)
+                          cell.textLabel?.text = "Анимация нового цвета"
+                          cell.accessoryView = toggle
+                          cell.selectionStyle = .none
+                      } else if indexPath.row == 6 {
+                          cell.textLabel?.text = "Стикер, имя и оформление утки"
+                          cell.accessoryType = .disclosureIndicator
+                          cell.selectionStyle = .default
+                      } else {
+                          let value = defaults.object(forKey: self.streakDaysKey ?? "") as? Int
+                          cell.textLabel?.text = value.map { "Число дней · " + String($0) } ?? "Число дней · Авто"
+                          cell.accessoryType = .disclosureIndicator
+                          cell.selectionStyle = .default
+                      }
+                      return cell
+                  }
                   if indexPath.row == 2 {
                       let value = UserDefaults.standard.string(forKey: self.figureResultKey)
                       let model = value == "candle" ? "Candle Durov" : value == "pepe" ? "Durov Pepes" : (value == "redo" ? "Redo" : "Dressed Up")
@@ -1047,6 +1077,34 @@ jobs:
                   return cell
               }
               override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+                  if indexPath.row == 6 {
+                      tableView.deselectRow(at: indexPath, animated: true)
+                      self.streakDuckSettings?(self)
+                      return
+                  }
+                  if indexPath.row == 5, let streakDaysKey = self.streakDaysKey {
+                      tableView.deselectRow(at: indexPath, animated: true)
+                      let picker = UIAlertController(title: "Число дней серии", message: nil, preferredStyle: .alert)
+                      picker.addTextField { field in
+                          field.keyboardType = .numberPad
+                          field.text = (UserDefaults.standard.object(forKey: streakDaysKey) as? Int).map { String($0) }
+                          field.placeholder = "Автоматически"
+                      }
+                      picker.addAction(UIAlertAction(title: "Сохранить", style: .default) { [weak self, weak picker] _ in
+                          guard let self, let text = picker?.textFields?.first?.text, let value = Int(text), (0...9999).contains(value) else { return }
+                          UserDefaults.standard.set(value, forKey: streakDaysKey)
+                          NotificationCenter.default.post(name: Notification.Name("GlassgramStreakSettingsChanged"), object: nil)
+                          self.tableView.reloadRows(at: [indexPath], with: .none)
+                      })
+                      picker.addAction(UIAlertAction(title: "Автоматически", style: .default) { [weak self] _ in
+                          UserDefaults.standard.removeObject(forKey: streakDaysKey)
+                          NotificationCenter.default.post(name: Notification.Name("GlassgramStreakSettingsChanged"), object: nil)
+                          self?.tableView.reloadRows(at: [indexPath], with: .none)
+                      })
+                      picker.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+                      self.present(picker, animated: true)
+                      return
+                  }
                   guard indexPath.row == 2 else { return }
                   tableView.deselectRow(at: indexPath, animated: true)
                   let picker = UIAlertController(title: "Результат крафта Durov Figure", message: "Для Dressed Up нужны лонгслив и кроссовки. Для Redo нужны Resistance Dog и кроссовки. Для Durov Pepes нужны Plush Pepe и Light Sword #79292. Для Candle Durov нужна Eternal Candle.", preferredStyle: .alert)
@@ -1060,6 +1118,13 @@ jobs:
                   picker.addAction(UIAlertAction(title: "Отмена", style: .cancel))
                   self.present(picker, animated: true)
               }
+              @objc private func streakCelebrationToggled(_ sender: UISwitch) {
+                  UserDefaults.standard.set(sender.isOn, forKey: "glassgram.streak.celebration")
+              }
+              @objc private func streakToggled(_ sender: UISwitch) {
+                  UserDefaults.standard.set(sender.isOn, forKey: "glassgram.streak.enabled")
+                  NotificationCenter.default.post(name: Notification.Name("GlassgramStreakSettingsChanged"), object: nil)
+              }
               @objc private func valueChanged(_ sender: UISwitch) {
                   UserDefaults.standard.set(sender.isOn, forKey: sender.tag == 0 ? majorKey : onlineKey)
                   NotificationCenter.default.post(name: Notification.Name("GlassgramHeaderSettingsChanged"), object: nil)
@@ -1069,7 +1134,7 @@ jobs:
           '''
           settings_class = settings_class.replace("__GLASSGRAM_CRAFT_ENABLED__", "true" if "private func glassgramSendLocalGift(" in open("submodules/TelegramUI/Sources/ChatControllerNode.swift", encoding="utf-8").read() else "false")
           assert panel.count(settings_class_anchor) == 1, 'Не найден список сценариев Glassgram'
-          panel = panel.replace(settings_class_anchor, settings_class + settings_class_anchor, 1)
+          panel = panel.replace(settings_class_anchor, settings_class + settings_class_anchor + "\n    var streakDaysKey: String?\n    var streakDuckSettings: ((UIViewController) -> Void)?", 1)
           add_button = '        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(addScenario))\n'
           add_buttons = '''        navigationItem.rightBarButtonItems = [
                   UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(addScenario)),
@@ -1081,7 +1146,10 @@ jobs:
           close_method = '    @objc private func close() { dismiss(animated: true) }\n'
           open_method = close_method + '''
               @objc private func openHeaderSettings() {
-                  navigationController?.pushViewController(GlassgramHeaderSettingsController(style: .insetGrouped), animated: true)
+                  let screen = GlassgramHeaderSettingsController(style: .insetGrouped)
+                  screen.streakDaysKey = self.streakDaysKey
+                  screen.streakDuckSettings = self.streakDuckSettings
+                  navigationController?.pushViewController(screen, animated: true)
               }
           '''
           assert panel.count(close_method) == 1, 'Не найдена точка вставки настроек'
@@ -1093,6 +1161,9 @@ jobs:
                     }'''
           holiday_gifts_enabled = 'private func glassgramSendLocalGift(' in open('submodules/TelegramUI/Sources/ChatControllerNode.swift', encoding='utf-8').read()
           if holiday_gifts_enabled:
+              studio_anchor = "        let navigation = UINavigationController(rootViewController: studio)"
+              assert methods.count(studio_anchor) == 1
+              methods = methods.replace(studio_anchor, "        if case let .peer(peerId) = self.chatLocation, peerId.namespace == Namespaces.Peer.CloudUser, peerId != self.context.account.peerId {\n            studio.streakDaysKey = self.glassgramStreakDuckKey + \".days\"\n            studio.streakDuckSettings = { [weak self] presenter in self?.glassgramPresentStreakDuckSettings(from: presenter) }\n        }\n" + studio_anchor, 1)
               nft_scenario_new = nft_scenario_new.replace(
                   'if !self.glassgramHandleNFTCommand(scenarioText) {',
                   """let giftWords = scenarioText.split(maxSplits: 2, whereSeparator: { $0.isWhitespace })

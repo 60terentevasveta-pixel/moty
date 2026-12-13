@@ -248,7 +248,9 @@ replace(
     private let glassgramStreakHistory = MetaDisposable()
     private let glassgramStreakBadge = GlassgramStreakBadge(frame: .zero)
     private let glassgramStreakDuck = GlassgramStreakDuckView(frame: .zero)
-    private weak var glassgramStreakOverlay: GlassgramStreakCelebration?"""
+    private weak var glassgramStreakOverlay: GlassgramStreakCelebration?
+    private var glassgramAppliedChatWallpaper: TelegramWallpaper?
+    private let glassgramChatDecoration = GlassgramChatDecorationView(frame: .zero)"""
 )
 replace(
     "        self.companionKey = companionKey",
@@ -267,6 +269,16 @@ replace(
 replace(
     "        self.companionSettingsDisposable?.dispose()",
     "        self.companionSettingsDisposable?.dispose()\n        self.glassgramStreakHistory.dispose()"
+)
+replace(
+    "        if self.ownsBackgroundNode {\n            transition.updateFrame(node: self.backgroundNode, frame: wallpaperBounds)",
+    """        if self.ownsBackgroundNode {
+            self.glassgramUpdateChatWallpaper(presentationState: self.chatPresentationInterfaceState, force: false, animated: false)
+            transition.updateFrame(node: self.backgroundNode, frame: wallpaperBounds)"""
+)
+replace(
+    "                self.backgroundNode.update(wallpaper: chatPresentationInterfaceState.chatWallpaper, starGift: chatPresentationInterfaceState.theme.starGift, animated: true)",
+    "                self.glassgramUpdateChatWallpaper(presentationState: chatPresentationInterfaceState, force: true, animated: true)"
 )
 send_accepted = "                    if isAccepted {\n                        textInputPanelNode?.textMessageEnqueued()"
 replace(send_accepted, send_accepted + """
@@ -288,6 +300,31 @@ assert anchor in text[start:]
 insert_at = text.index(anchor, start) + len(anchor)
 text = text[:insert_at] + intercept + text[insert_at:]
 source.write_text(text, encoding="utf-8", newline="\n")
+
+
+title_source = checkout / "submodules/TelegramUI/Components/ChatTitleView/Sources/ChatTitleComponent.swift"
+text = title_source.read_text(encoding="utf-8")
+replace(
+    "    public func lendGlassPillContent() -> UIView? {",
+    """    public var glassgramStreakTitleFrame: CGRect? {
+        guard let titleView = self.title.view as? ChatTitleComponent.View,
+              let frame = titleView.glassgramStreakTitleFrame else { return nil }
+        return titleView.convert(frame, to: self)
+    }
+
+    public func lendGlassPillContent() -> UIView? {"""
+)
+replace(
+    "        private var expansionLayout: ExpansionLayout?",
+    """        private var expansionLayout: ExpansionLayout?
+
+        var glassgramStreakTitleFrame: CGRect? {
+            guard let frame = self.expansionLayout?.titleFrame, !frame.isEmpty,
+                  self.contentContainer.isDescendant(of: self) else { return nil }
+            return self.contentContainer.convert(frame, to: self)
+        }"""
+)
+title_source.write_text(text, encoding="utf-8", newline="\n")
 
 
 profile_sources = checkout / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources"

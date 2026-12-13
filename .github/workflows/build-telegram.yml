@@ -1074,7 +1074,7 @@ jobs:
                           cell.accessoryView = toggle
                           cell.selectionStyle = .none
                       } else if indexPath.row == 8 {
-                          cell.textLabel?.text = "Стикер, имя и оформление утки"
+                          cell.textLabel?.text = "Утка и оформление чата"
                           cell.accessoryType = .disclosureIndicator
                           cell.selectionStyle = .default
                       } else if indexPath.row == 9 {

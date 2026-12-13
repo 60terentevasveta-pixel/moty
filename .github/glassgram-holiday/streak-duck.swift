@@ -570,7 +570,7 @@ private final class GlassgramDuckPickerController: UIViewController {
         let next = UIButton(type: .system)
         next.setImage(UIImage(systemName: "chevron.right"), for: .normal)
         next.accessibilityLabel = "Следующий вариант"
-        next.addTarget(self, action: #selector(self.next), for: .touchUpInside)
+        next.addTarget(self, action: #selector(self.nextOption), for: .touchUpInside)
         for button in [previous, next] {
             button.widthAnchor.constraint(equalToConstant: 44).isActive = true
             button.heightAnchor.constraint(equalToConstant: 44).isActive = true
@@ -641,7 +641,7 @@ private final class GlassgramDuckPickerController: UIViewController {
         self.cycle(by: recognizer.direction == .left ? 1 : -1)
     }
     @objc private func previous() { self.cycle(by: -1) }
-    @objc private func next() { self.cycle(by: 1) }
+    @objc private func nextOption() { self.cycle(by: 1) }
     @objc private func categoryChanged() { self.refresh() }
     @objc private func nameChanged() {
         let name = self.nameField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

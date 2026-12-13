@@ -1,4 +1,31 @@
 
+private enum GlassgramStreakTier: Int {
+    case yellow, orange, red, purple
+
+    init(days: Int) {
+        switch days {
+        case 100...: self = .purple
+        case 30...: self = .red
+        case 7...: self = .orange
+        default: self = .yellow
+        }
+    }
+
+    var color: UIColor {
+        switch self {
+        case .yellow: return .systemYellow
+        case .orange: return .systemOrange
+        case .red: return .systemRed
+        case .purple: return .systemPurple
+        }
+    }
+
+    var waveCount: Int { self.rawValue + 1 }
+    var sparkCount: Int { [16, 38, 53, 68][self.rawValue] }
+    var hold: TimeInterval { [2.05, 2.85, 3.10, 3.55][self.rawValue] }
+    var flareScale: CGFloat { [1.08, 1.16, 1.23, 1.30][self.rawValue] }
+}
+
 private final class GlassgramStreakFlame: UIView {
     private let halo = CAGradientLayer()
     private let outer = CAGradientLayer()
@@ -179,12 +206,7 @@ private final class GlassgramStreakBadge: UIView {
     }
 
     static func color(for days: Int) -> UIColor {
-        switch days {
-        case 100...: return .systemPurple
-        case 30...: return .systemRed
-        case 7...: return .systemOrange
-        default: return .systemYellow
-        }
+        return GlassgramStreakTier(days: days).color
     }
 }
 
@@ -715,66 +737,99 @@ extension ChatControllerNode {
         return days
     }
 
+    private func glassgramShowStreakCelebration(days: Int, previousDays: Int, fromGray: Bool) {
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: "glassgram.streak.enabled"),
+              defaults.object(forKey: "glassgram.streak.showFlame") as? Bool ?? true,
+              defaults.object(forKey: "glassgram.streak.celebration") as? Bool ?? true,
+              self.view.window != nil else { return }
+        self.glassgramStreakOverlay?.removeFromSuperview()
+        let overlay = GlassgramStreakCelebration(frame: self.view.bounds)
+        overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        self.view.addSubview(overlay)
+        self.glassgramStreakOverlay = overlay
+        let badge = self.glassgramStreakBadge
+        let origin = badge.window == self.view.window ? badge.flameCenter(in: overlay) : nil
+        overlay.show(days: days, previousDays: previousDays, fromGray: fromGray, origin: origin)
+    }
+
     private func glassgramCelebrateStreak(days: Int) {
         let defaults = UserDefaults.standard
         let key = self.glassgramStreakDuckKey + ".milestone"
-        let tier = days >= 100 ? 3 : days >= 30 ? 2 : days >= 7 ? 1 : 0
+        let tier = days > 0 ? GlassgramStreakTier(days: days).rawValue : -1
         let previous = defaults.object(forKey: key) as? Int
         guard previous != tier else { return }
-        let enabled = defaults.object(forKey: "glassgram.streak.celebration") as? Bool ?? true
-        if let previous, tier > previous, enabled, self.view.window != nil {
-            let overlay = GlassgramStreakCelebration(frame: self.view.bounds)
-            overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            self.view.addSubview(overlay)
-            let badge = self.glassgramStreakBadge
-            let origin = badge.window == self.view.window ? badge.flameCenter(in: overlay) : nil
-            overlay.show(days: days, origin: origin)
-        } else if let previous, tier > previous, enabled {
+        if let previous, tier > previous, self.view.window == nil {
             return
         }
         defaults.set(tier, forKey: key)
+        if let previous, tier > previous {
+            self.glassgramShowStreakCelebration(days: days, previousDays: max(0, days - 1), fromGray: previous == -1)
+        }
+    }
+
+    private func glassgramStreakMessageSent() {
+        guard case let .peer(peerId) = self.chatLocation, peerId.namespace == Namespaces.Peer.CloudUser,
+              peerId != self.context.account.peerId else { return }
+        let key = self.glassgramStreakDuckKey + ".recording"
+        guard let recording = GlassgramStreakRecording.load(key: key), recording.armed else { return }
+        GlassgramStreakRecording(target: recording.target, armed: false).save(key: key)
+        self.requestLayout(.immediate)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+            guard let self, self.glassgramStreakDuckKey + ".recording" == key,
+                  let current = GlassgramStreakRecording.load(key: key),
+                  current.target == recording.target, !current.armed else { return }
+            self.glassgramShowStreakCelebration(days: recording.target, previousDays: recording.displayedDays, fromGray: true)
+        }
     }
 
     private func glassgramUpdateStreak(layout: ContainerViewLayout, top: CGFloat) {
         let defaults = UserDefaults.standard
-        let days = self.glassgramStreakDays()
-        let enabled = defaults.bool(forKey: "glassgram.streak.enabled")
-        if enabled, days == 0, defaults.object(forKey: self.glassgramStreakDuckKey + ".milestone") != nil {
-            defaults.set(0, forKey: self.glassgramStreakDuckKey + ".milestone")
-        }
-        guard enabled, days > 0,
+        guard defaults.bool(forKey: "glassgram.streak.enabled"),
               case let .peer(peerId) = self.chatLocation, peerId.namespace == Namespaces.Peer.CloudUser,
               peerId != self.context.account.peerId else {
             self.glassgramStreakBadge.removeFromSuperview()
             self.glassgramStreakDuck.removeFromSuperview()
+            self.glassgramStreakOverlay?.removeFromSuperview()
             return
         }
-        let duck = self.glassgramStreakDuck
+
         let key = self.glassgramStreakDuckKey
-        duck.update(outfit: GlassgramDuckOutfit(key: key), active: true)
-        duck.frame = CGRect(x: layout.size.width - layout.safeInsets.right - 120, y: top + 5, width: 110, height: 118)
-        if duck.superview == nil {
-            duck.addTarget(self, action: #selector(self.glassgramEditStreakDuck), for: .touchUpInside)
-            self.contentContainerNode.contentNode.view.insertSubview(duck, belowSubview: self.navigateButtons.view)
+        let recording = GlassgramStreakRecording.load(key: key + ".recording")
+        let days = recording?.displayedDays ?? self.glassgramStreakDays()
+        let showFlame = defaults.object(forKey: "glassgram.streak.showFlame") as? Bool ?? true
+        let showDuck = defaults.object(forKey: "glassgram.streak.showDuck") as? Bool ?? true
+
+        let duck = self.glassgramStreakDuck
+        if showDuck, days > 0 || recording != nil {
+            duck.update(outfit: GlassgramDuckOutfit(key: key), active: true)
+            duck.frame = CGRect(x: layout.size.width - layout.safeInsets.right - 120, y: top + 5, width: 110, height: 118)
+            if duck.superview == nil {
+                duck.removeTarget(self, action: #selector(self.glassgramEditStreakDuck), for: .touchUpInside)
+                duck.addTarget(self, action: #selector(self.glassgramEditStreakDuck), for: .touchUpInside)
+                self.contentContainerNode.contentNode.view.insertSubview(duck, belowSubview: self.navigateButtons.view)
+            }
+        } else {
+            duck.removeFromSuperview()
         }
+
         let badge = self.glassgramStreakBadge
-        if let titleView = self.controller?.chatTitleView {
+        if showFlame, days > 0 || recording != nil, let titleView = self.controller?.chatTitleView {
             let pill = titleView.glassPillFrame ?? titleView.bounds
             let height = min(33.0, pill.height)
             let width = min(pill.width * 0.40, CGFloat(31 + String(days).count * 8))
             if badge.superview !== titleView { titleView.addSubview(badge) }
-            let key = self.glassgramStreakDuckKey
-            let today = Calendar.current.startOfDay(for: Date())
-            let activity = defaults.dictionary(forKey: key + ".activity") as? [String: Int] ?? [:]
-            let pending = defaults.object(forKey: key + ".days") == nil
-                && activity[String(Int(today.timeIntervalSince1970))] != 3
-            badge.update(days: days, pending: pending)
+            badge.update(days: days, pending: recording?.armed ?? false)
             badge.frame = CGRect(x: pill.maxX - width - 8, y: pill.midY - height / 2, width: width, height: height)
         } else {
             badge.removeFromSuperview()
+            self.glassgramStreakOverlay?.removeFromSuperview()
         }
-        self.glassgramCelebrateStreak(days: days)
+        if recording == nil {
+            self.glassgramCelebrateStreak(days: days)
+        }
     }
+
 
     private var glassgramStreakDuckKey: String {
         return "glassgram.streak.duck." + String(self.context.account.peerId.toInt64()) + "." + String(self.chatLocation.peerId?.toInt64() ?? 0)
@@ -847,13 +902,14 @@ private final class GlassgramStreakCelebration: UIView {
         CATransaction.commit()
     }
 
-    func show(days: Int, origin: CGPoint?) {
+    func show(days: Int, previousDays: Int, fromGray: Bool, origin: CGPoint?) {
         self.layoutIfNeeded()
-        let oldColor = GlassgramStreakBadge.color(for: max(1, days - 1))
-        let color = GlassgramStreakBadge.color(for: days)
+        let tier = GlassgramStreakTier(days: days)
+        let oldColor = fromGray ? UIColor.systemGray : GlassgramStreakTier(days: previousDays).color
+        let color = tier.color
         let end = self.flame.center
         let start = origin ?? CGPoint(x: end.x, y: max(self.safeAreaInsets.top, end.y * 0.24))
-        self.oldNumber.text = String(max(1, days - 1))
+        self.oldNumber.text = String(previousDays)
         self.newNumber.text = String(days)
         self.alpha = 0
         self.glow.opacity = 0
@@ -868,7 +924,7 @@ private final class GlassgramStreakCelebration: UIView {
             return
         }
 
-        self.flame.update(color: oldColor)
+        self.flame.update(color: oldColor, pending: fromGray)
         self.oldNumber.alpha = 0
         self.oldNumber.transform = CGAffineTransform(translationX: 0, y: 18)
         self.newNumber.alpha = 0
@@ -929,18 +985,25 @@ private final class GlassgramStreakCelebration: UIView {
             self.glow.add(flash, forKey: "flash")
             UIView.animateKeyframes(withDuration: 0.48, delay: 0, options: []) {
                 UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 0.29) {
-                    self.flame.transform = CGAffineTransform(scaleX: 1.16, y: 1.16)
+                    self.flame.transform = CGAffineTransform(scaleX: tier.flareScale, y: tier.flareScale)
                 }
                 UIView.addKeyframe(withRelativeStartTime: 0.29, relativeDuration: 0.71) {
                     self.flame.transform = .identity
                 }
             }
             let center = self.flame.center
-            self.addWave(center: center, color: color, delay: 0)
-            self.addWave(center: center, color: color, delay: 0.17)
-            self.addSparks(center: center, color: color)
+            for index in 0..<tier.waveCount {
+                self.addWave(center: center, color: color, delay: Double(index) * 0.17)
+            }
+            self.addSparks(center: center, color: color, count: tier.sparkCount)
+            if tier == .red || tier == .purple {
+                self.addOrbit(center: center, color: color, scale: 0.94, reverse: false)
+            }
+            if tier == .purple {
+                self.addOrbit(center: center, color: UIColor(red: 0.48, green: 0.70, blue: 1, alpha: 1), scale: 1.24, reverse: true)
+            }
         }
-        self.dismiss(after: 2.85)
+        self.dismiss(after: tier.hold)
     }
 
     private func addTrail(from start: CGPoint, to end: CGPoint, color: UIColor) {
@@ -977,10 +1040,37 @@ private final class GlassgramStreakCelebration: UIView {
         }, completion: { _ in ring.removeFromSuperview() })
     }
 
-    private func addSparks(center: CGPoint, color: UIColor) {
+    private func addOrbit(center: CGPoint, color: UIColor, scale: CGFloat, reverse: Bool) {
+        let orbit = CAShapeLayer()
+        let radius = min(self.bounds.width * 0.38, self.flame.bounds.height * 0.8) * scale
+        orbit.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
+        orbit.position = center
+        orbit.strokeColor = color.withAlphaComponent(0.8).cgColor
+        orbit.fillColor = UIColor.clear.cgColor
+        orbit.lineWidth = reverse ? 1 : 2
+        orbit.lineCap = .round
+        orbit.path = UIBezierPath(arcCenter: CGPoint(x: radius, y: radius), radius: radius - 1, startAngle: 0, endAngle: .pi * 0.74, clockwise: true).cgPath
+        orbit.opacity = 0
+        self.layer.addSublayer(orbit)
+        let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+        spin.fromValue = reverse ? CGFloat.pi : -CGFloat.pi / 2
+        spin.toValue = reverse ? -CGFloat.pi * 1.1 : CGFloat.pi * 1.4
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = [0, 0.92, 0.73, 0]
+        fade.keyTimes = [0, 0.18, 0.68, 1]
+        let duration = reverse ? 1.65 : 1.23
+        spin.duration = duration
+        fade.duration = duration
+        let animation = CAAnimationGroup()
+        animation.animations = [spin, fade]
+        animation.duration = duration
+        orbit.add(animation, forKey: "orbit")
+    }
+
+    private func addSparks(center: CGPoint, color: UIColor, count: Int) {
         let warm = UIColor(red: 1.0, green: 0.88, blue: 0.64, alpha: 1.0)
         let radius = min(self.bounds.width, self.bounds.height) * 0.49
-        for index in 0..<38 {
+        for index in 0..<count {
             let angle = CGFloat(index) * 2.399963
             let distance = radius * (0.32 + CGFloat((index * 17) % 35) / 50)
             let dx = cos(angle)

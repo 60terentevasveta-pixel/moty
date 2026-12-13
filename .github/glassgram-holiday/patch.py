@@ -247,7 +247,8 @@ replace(
     """    private var companionKey = ""
     private let glassgramStreakHistory = MetaDisposable()
     private let glassgramStreakBadge = GlassgramStreakBadge(frame: .zero)
-    private let glassgramStreakDuck = GlassgramStreakDuckView(frame: .zero)"""
+    private let glassgramStreakDuck = GlassgramStreakDuckView(frame: .zero)
+    private weak var glassgramStreakOverlay: GlassgramStreakCelebration?"""
 )
 replace(
     "        self.companionKey = companionKey",
@@ -267,6 +268,11 @@ replace(
     "        self.companionSettingsDisposable?.dispose()",
     "        self.companionSettingsDisposable?.dispose()\n        self.glassgramStreakHistory.dispose()"
 )
+send_accepted = "                    if isAccepted {\n                        textInputPanelNode?.textMessageEnqueued()"
+replace(send_accepted, send_accepted + """
+                        if scheduleTime == nil, repeatPeriod == nil, !postpone, !isScheduledMessages {
+                            self.glassgramStreakMessageSent()
+                        }""")
 text += "\n" + (assets / "streak-duck.swift").read_text(encoding="utf-8")
 start = text.index(send)
 intercept = """        let localGiftWords = textInputPanelNode.inputTextState.inputText.string.split(maxSplits: 2, whereSeparator: { $0.isWhitespace })

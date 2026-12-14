@@ -306,64 +306,37 @@ title_source = checkout / "submodules/TelegramUI/Components/ChatTitleView/Source
 text = title_source.read_text(encoding="utf-8")
 replace(
     "    public func lendGlassPillContent() -> UIView? {",
-    """    private weak var glassgramStreakBadge: UIView?
-    private var glassgramStreakBadgeWidth: CGFloat = 0
-
-    public func setGlassgramStreakBadge(_ badge: UIView?, width: CGFloat = 0) {
-        guard self.glassgramStreakBadge !== badge || self.glassgramStreakBadgeWidth != width else { return }
-        if self.glassgramStreakBadge !== badge {
-            self.glassgramStreakBadge?.removeFromSuperview()
-        }
-        self.glassgramStreakBadge = badge
-        self.glassgramStreakBadgeWidth = width
-        DispatchQueue.main.async { [weak self] in
-            self?.update(transition: .immediate)
-        }
+    """    public var glassgramStreakSlot: CGRect? {
+        guard let titleView = self.title.view as? ChatTitleComponent.View,
+              let slot = titleView.glassgramStreakSlot else { return nil }
+        return titleView.convert(slot, to: self)
     }
 
     public func lendGlassPillContent() -> UIView? {"""
 )
-replace("                    longTapped: { [weak self] in", """                    glassgramStreakBadge: self.glassgramStreakBadge,
-                    glassgramStreakBadgeWidth: self.glassgramStreakBadgeWidth,
-                    longTapped: { [weak self] in""")
-replace("    public let longTapped: () -> Void", """    public let glassgramStreakBadge: UIView?
-    public let glassgramStreakBadgeWidth: CGFloat
-    public let longTapped: () -> Void""")
-replace("        longTapped: @escaping () -> Void", """        glassgramStreakBadge: UIView? = nil,
-        glassgramStreakBadgeWidth: CGFloat = 0,
-        longTapped: @escaping () -> Void""")
-replace("        self.longTapped = longTapped", """        self.glassgramStreakBadge = glassgramStreakBadge
-        self.glassgramStreakBadgeWidth = glassgramStreakBadgeWidth
-        self.longTapped = longTapped""")
-replace("    public static func ==(lhs: ChatTitleComponent, rhs: ChatTitleComponent) -> Bool {\n        if lhs.context !== rhs.context {", """    public static func ==(lhs: ChatTitleComponent, rhs: ChatTitleComponent) -> Bool {
-        if lhs.glassgramStreakBadge !== rhs.glassgramStreakBadge || lhs.glassgramStreakBadgeWidth != rhs.glassgramStreakBadgeWidth {
-            return false
-        }
-        if lhs.context !== rhs.context {""")
-replace("            let maxTitleWidth = availableSize.width - titleLeftIconsWidth - titleRightIconsWidth - containerSideInset * 2.0", """            let maxBadgeWidth = max(0.0, floor((availableSize.width - 70.0) / 2.0) - 8.0)
-            let badgeWidth = min(component.glassgramStreakBadgeWidth, maxBadgeWidth)
-            let badgeSpace = component.glassgramStreakBadge != nil && badgeWidth >= 28.0 ? badgeWidth + 8.0 : 0
-            let availableTitleWidth = max(1.0, availableSize.width - badgeSpace * 2.0 - containerSideInset * 2.0)
-            let maxTitleWidth = max(1.0, availableTitleWidth - titleLeftIconsWidth - titleRightIconsWidth)""")
-replace("            let subtitleSize = subtitleNode.updateLayout(CGSize(width: availableSize.width - containerSideInset * 2.0,", "            let subtitleSize = subtitleNode.updateLayout(CGSize(width: availableTitleWidth,")
-replace("            let activityMeasureSubtitleSize = activityMeasureSubtitleNode.updateLayout(CGSize(width: availableSize.width - containerSideInset * 2.0,", "            let activityMeasureSubtitleSize = activityMeasureSubtitleNode.updateLayout(CGSize(width: availableTitleWidth,")
-replace("            contentSize.width = max(min(150.0, availableSize.width - containerSideInset * 2.0), contentSize.width)", "            contentSize.width = min(availableTitleWidth, max(min(150.0, availableTitleWidth), contentSize.width))")
-replace("            let containerSize = CGSize(width: contentSize.width + containerSideInset * 2.0, height: 44.0)", "            let containerSize = CGSize(width: contentSize.width + containerSideInset * 2.0 + badgeSpace * 2.0, height: 44.0)")
-replace("            let titleFrame = CGRect(origin:", """            let titleColumnWidth = containerFrame.width - badgeSpace * 2.0
-            if let badge = component.glassgramStreakBadge {
-                if badgeSpace > 0 {
-                    if badge.superview !== self.contentContainer {
-                        self.contentContainer.addSubview(badge)
-                    }
-                    transition.setFrame(view: badge, frame: CGRect(x: containerFrame.width - badgeWidth - 4.0, y: 2.0, width: badgeWidth, height: containerFrame.height - 4.0))
-                } else {
-                    badge.removeFromSuperview()
-                }
-            }
+replace(
+    "        private var expansionLayout: ExpansionLayout?",
+    """        private var expansionLayout: ExpansionLayout?
+        private var glassgramStreakSlotInContent: CGRect?
 
-            let titleFrame = CGRect(origin:""")
-replace("x: titleLeftIconsWidth + floor((containerFrame.width - titleSize.width - titleLeftIconsWidth - titleRightIconsWidth)", "x: badgeSpace + titleLeftIconsWidth + floor((titleColumnWidth - titleSize.width - titleLeftIconsWidth - titleRightIconsWidth)")
-replace("x: floor((containerFrame.width - subtitleSize.width)", "x: badgeSpace + floor((titleColumnWidth - subtitleSize.width)")
+        var glassgramStreakSlot: CGRect? {
+            guard let slot = self.glassgramStreakSlotInContent, self.contentContainer.isDescendant(of: self) else {
+                return nil
+            }
+            return self.contentContainer.convert(slot, to: self)
+        }"""
+)
+replace(
+    "            if component.displayBackground {\n                let backgroundView: GlassBackgroundView",
+    """            let streakLeft = max(nextRightIconX, subtitleFrame.maxX) + 3.0
+            let streakRight = containerFrame.width - 6.0
+            self.glassgramStreakSlotInContent = component.displayBackground && streakRight > streakLeft
+                ? CGRect(x: streakLeft, y: 3.0, width: streakRight - streakLeft, height: containerFrame.height - 6.0)
+                : nil
+
+            if component.displayBackground {
+                let backgroundView: GlassBackgroundView"""
+)
 title_source.write_text(text, encoding="utf-8", newline="\n")
 
 

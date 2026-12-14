@@ -413,14 +413,16 @@ private enum GlassgramDuckDecoration: String, CaseIterable {
 
 private final class GlassgramChatDecorationView: UIView {
     private var decoration: GlassgramDuckDecoration = .none
-    private var emitter: CAEmitterLayer?
+    private let particleLayer = CALayer()
+    private var renderedSize = CGSize.zero
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         self.isUserInteractionEnabled = false
         self.accessibilityElementsHidden = true
         self.clipsToBounds = true
-        NotificationCenter.default.addObserver(self, selector: #selector(self.updateEmitter), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+        self.layer.addSublayer(self.particleLayer)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.refreshParticles), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -431,93 +433,103 @@ private final class GlassgramChatDecorationView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        self.updateEmitter()
+        self.refreshParticles()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        self.updateEmitter()
+        self.refreshParticles()
     }
 
     func update(_ decoration: GlassgramDuckDecoration) {
         guard self.decoration != decoration else { return }
         self.decoration = decoration
-        self.emitter?.removeFromSuperlayer()
-        self.emitter = nil
-        self.updateEmitter()
+        self.renderedSize = .zero
+        self.refreshParticles()
     }
 
-    @objc private func updateEmitter() {
+    @objc private func refreshParticles() {
         guard self.window != nil, !self.bounds.isEmpty, self.decoration != .none, !UIAccessibility.isReduceMotionEnabled else {
-            self.emitter?.removeFromSuperlayer()
-            self.emitter = nil
+            self.particleLayer.sublayers = nil
+            self.renderedSize = .zero
             return
         }
+        let size = self.bounds.size
+        guard size != self.renderedSize else { return }
+        self.renderedSize = size
+        self.particleLayer.sublayers = nil
+
+        let textures: [CGImage]
+        let count: Int
+        let speed: Double
+        switch self.decoration {
+        case .none:
+            return
+        case .snowfall:
+            textures = [Self.symbolImage("snowflake", color: .white)].compactMap { $0 }
+            count = 34
+            speed = 43
+        case .confetti:
+            let colors: [UInt32] = [0xFF577F, 0xFFD66C, 0x60E4C5, 0x77B5FF, 0xC98DFF]
+            textures = colors.enumerated().compactMap { index, color in
+                Self.confettiImage(color: UIColor(rgb: color), diagonal: index.isMultiple(of: 2))
+            }
+            count = 38
+            speed = 92
+        case .sparks:
+            textures = [Self.symbolImage("sparkle", color: UIColor(rgb: 0xFFD065))].compactMap { $0 }
+            count = 27
+            speed = 65
+        }
+        guard !textures.isEmpty else { return }
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let emitter: CAEmitterLayer
-        if let current = self.emitter {
-            emitter = current
-        } else {
-            emitter = CAEmitterLayer()
-            emitter.emitterShape = .line
-            emitter.emitterMode = .surface
-            emitter.emitterCells = self.particles()
-            self.layer.addSublayer(emitter)
-            self.emitter = emitter
-        }
-        emitter.frame = self.bounds
-        emitter.emitterPosition = CGPoint(x: self.bounds.midX, y: -12)
-        emitter.emitterSize = CGSize(width: self.bounds.width + 60, height: 1)
-        emitter.birthRate = Float(min(2.2, max(0.7, self.bounds.width / 390)))
-        CATransaction.commit()
-    }
-
-    private func particles() -> [CAEmitterCell] {
-        switch self.decoration {
-        case .none:
-            return []
-        case .snowfall:
-            let snow = Self.symbolImage("snowflake", color: .white)
-            return [
-                self.particle(image: snow, rate: 3.4, speed: 59, acceleration: 9, spin: 0.65, scale: 0.62, lifetime: 13, drift: 6),
-                self.particle(image: snow, rate: 2.8, speed: 78, acceleration: 12, spin: -0.4, scale: 0.36, lifetime: 12, drift: -9)
-            ]
-        case .confetti:
-            let colors = [0xFF577F, 0xFFD66C, 0x60E4C5, 0x77B5FF, 0xC98DFF] as [UInt32]
-            return colors.enumerated().map { index, color in
-                let image = Self.confettiImage(color: UIColor(rgb: color), diagonal: index.isMultiple(of: 2))
-                return self.particle(image: image, rate: 2.0, speed: 130, acceleration: 25, spin: index.isMultiple(of: 2) ? 2.4 : -2.0, scale: 0.68, lifetime: 9, drift: CGFloat(index - 2) * 7)
+        self.particleLayer.frame = self.bounds
+        for index in 0..<count {
+            let particle = CALayer()
+            let side = CGFloat(7 + (index * 7) % 15)
+            let x = size.width * CGFloat((index * 23) % count) / CGFloat(count) + 3
+            let drift = CGFloat((index * 19) % 29 - 14)
+            let from = CGPoint(x: x, y: -side)
+            let to = CGPoint(x: x + drift, y: size.height + side)
+            particle.contents = textures[index % textures.count]
+            particle.contentsScale = 2
+            particle.contentsGravity = .resizeAspect
+            particle.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            particle.position = from
+            particle.opacity = Float(0.82 + Double(index % 4) * 0.055)
+            if self.decoration == .snowfall {
+                particle.shadowColor = (side >= 15 ? UIColor(rgb: 0xC5F6FF) : UIColor.black).cgColor
+                particle.shadowOpacity = side >= 15 ? 0.54 : 0.25
+                particle.shadowOffset = .zero
+                particle.shadowRadius = side >= 15 ? 2.8 : 1.0
             }
-        case .sparks:
-            let spark = Self.symbolImage("sparkle", color: UIColor(rgb: 0xFFD065))
-            return [
-                self.particle(image: spark, rate: 3.0, speed: 76, acceleration: 16, spin: 0.85, scale: 0.52, lifetime: 11, drift: 8),
-                self.particle(image: spark, rate: 2.0, speed: 110, acceleration: 14, spin: -0.65, scale: 0.34, lifetime: 10, drift: -5)
-            ]
-        }
-    }
+            self.particleLayer.addSublayer(particle)
 
-    private func particle(image: CGImage?, rate: Float, speed: CGFloat, acceleration: CGFloat, spin: CGFloat, scale: CGFloat, lifetime: Float, drift: CGFloat) -> CAEmitterCell {
-        let cell = CAEmitterCell()
-        cell.contents = image
-        cell.contentsScale = 2.0
-        cell.birthRate = rate
-        cell.lifetime = lifetime
-        cell.velocity = speed
-        cell.velocityRange = speed * 0.22
-        cell.xAcceleration = drift
-        cell.yAcceleration = acceleration
-        cell.emissionLongitude = .pi / 2
-        cell.emissionRange = 0.34
-        cell.spin = spin
-        cell.spinRange = 0.6
-        cell.scale = scale
-        cell.scaleRange = scale * 0.36
-        cell.alphaRange = 0.22
-        cell.alphaSpeed = -0.045
-        return cell
+            let duration = Double(to.y - from.y) / (speed * (0.78 + Double(index % 7) * 0.075))
+            let fall = CAKeyframeAnimation(keyPath: "position")
+            let sway = CGFloat(3 + index % 8)
+            let direction: CGFloat = index.isMultiple(of: 2) ? 1 : -1
+            fall.values = (0...20).map { step in
+                let progress = CGFloat(step) / 20
+                let x = from.x + drift * progress + sin(progress * .pi * 4) * sway * direction
+                return NSValue(cgPoint: CGPoint(x: x, y: from.y + (to.y - from.y) * progress))
+            }
+            fall.duration = duration
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = CGFloat(index) * 0.65
+            spin.toValue = CGFloat(index) * 0.65 + (index.isMultiple(of: 2) ? 1 : -1) * CGFloat.pi * (self.decoration == .confetti ? 3 : 1)
+            spin.duration = duration
+            let loop = CAAnimationGroup()
+            loop.animations = [fall, spin]
+            loop.duration = duration
+            loop.repeatCount = .infinity
+            // Stagger the loop phases so opening the chat shows particles across the entire screen.
+            loop.beginTime = particle.convertTime(CACurrentMediaTime(), from: nil) - duration * Double((index * 11) % count) / Double(count)
+            particle.add(loop, forKey: "fall")
+        }
+        CATransaction.commit()
     }
 
     private static func symbolImage(_ name: String, color: UIColor) -> CGImage? {
@@ -968,14 +980,25 @@ extension ChatControllerNode {
         decorationView.update(decoration)
         if decoration == .none {
             decorationView.removeFromSuperview()
-        } else if decorationView.superview !== self.backgroundNode.view {
-            decorationView.frame = self.backgroundNode.view.bounds
+        } else if decorationView.superview !== self.view {
+            decorationView.frame = self.view.bounds
             decorationView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            decorationView.layer.zPosition = 1
-            self.backgroundNode.view.addSubview(decorationView)
+            if let overlay = self.glassgramStreakOverlay, overlay.superview === self.view {
+                self.view.insertSubview(decorationView, belowSubview: overlay)
+            } else {
+                self.view.addSubview(decorationView)
+            }
         }
-        guard force || self.glassgramAppliedChatWallpaper != wallpaper else { return }
+        let wallpaperChanged = self.glassgramAppliedChatWallpaper != wallpaper
+        guard force || wallpaperChanged else { return }
         self.glassgramAppliedChatWallpaper = wallpaper
+        if wallpaperChanged {
+            // The edge nodes sample the wallpaper they were created for.
+            self.topBackgroundEdgeEffectNode?.view.removeFromSuperview()
+            self.topBackgroundEdgeEffectNode = nil
+            self.bottomBackgroundEdgeEffectNode?.view.removeFromSuperview()
+            self.bottomBackgroundEdgeEffectNode = nil
+        }
         self.backgroundNode.update(wallpaper: wallpaper, starGift: presentationState.theme.starGift, animated: animated)
     }
 
@@ -984,7 +1007,6 @@ extension ChatControllerNode {
         guard defaults.bool(forKey: "glassgram.streak.enabled"),
               case let .peer(peerId) = self.chatLocation, peerId.namespace == Namespaces.Peer.CloudUser,
               peerId != self.context.account.peerId else {
-            self.controller?.chatTitleView?.setGlassgramStreakBadge(nil)
             self.glassgramStreakBadge.removeFromSuperview()
             self.glassgramStreakDuck.removeFromSuperview()
             self.glassgramStreakOverlay?.removeFromSuperview()
@@ -1011,11 +1033,16 @@ extension ChatControllerNode {
         }
 
         let badge = self.glassgramStreakBadge
-        if showFlame, days > 0 || recording != nil, let titleView = self.controller?.chatTitleView {
+        if showFlame, days > 0 || recording != nil,
+           let titleView = self.controller?.chatTitleView, let slot = titleView.glassgramStreakSlot,
+           slot.width >= 24 {
+            let width = min(slot.width, CGFloat(37 + String(days).count * 9))
+            badge.frame = CGRect(x: slot.maxX - width, y: slot.minY, width: width, height: slot.height)
             badge.update(days: days, pending: recording?.armed ?? false)
-            titleView.setGlassgramStreakBadge(badge, width: CGFloat(61 + String(days).count * 10))
+            if badge.superview !== titleView {
+                titleView.addSubview(badge)
+            }
         } else {
-            self.controller?.chatTitleView?.setGlassgramStreakBadge(nil)
             badge.removeFromSuperview()
             self.glassgramStreakOverlay?.removeFromSuperview()
         }

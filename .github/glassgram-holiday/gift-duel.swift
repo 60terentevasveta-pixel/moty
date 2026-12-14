@@ -338,8 +338,16 @@ private enum GlassgramDuelCriterion: String, CaseIterable {
             if let harmony { return harmony.map { Optional($0) } }
             return [left, right].map { Int((45 + 55 * $0.contrast).rounded()) }
         case .pattern:
-            return [left, right].map { Int((35 + 65 * ($0.patternRarity * 0.6 + $0.backdropRarity * 0.4)).rounded()) }
+            return [Self.patternScore(left), Self.patternScore(right)]
         }
+    }
+
+    private static func patternScore(_ gift: GlassgramDuelGift) -> Int {
+        let pattern = gift.patternRarity * 0.6
+        let backdrop = gift.backdropRarity * 0.4
+        let rarity = pattern + backdrop
+        let score = 35.0 + 65.0 * rarity
+        return Int(score.rounded())
     }
 }
 
@@ -798,10 +806,9 @@ private final class GlassgramDuelPicker: UITableViewController {
         self.profile = ProfileGiftsContext(account: context.account, peerId: peer.id, filter: [.unique, .displayed])
         self.excludedId = excludedId
         let key = GlassgramLocalStarGiftStore.collectionKey(peerId: peer.id, accountId: owner)
-        let copies = UserDefaults.standard.data(forKey: key)
+        let localCollectibles = UserDefaults.standard.data(forKey: key)
             .flatMap { try? JSONDecoder().decode([StarGift.UniqueGift].self, from: $0) } ?? []
-        let upgraded = GlassgramLocalStarGiftStore.gifts(peerId: peer.id, accountId: owner).compactMap(Self.uniqueGift)
-        self.localGifts = (copies + upgraded).compactMap(GlassgramDuelGift.init(gift:))
+        self.localGifts = localCollectibles.compactMap(GlassgramDuelGift.init(gift:))
         super.init(style: .insetGrouped)
         self.title = peer.compactDisplayTitle.isEmpty ? "Подарки соперника" : peer.compactDisplayTitle
     }

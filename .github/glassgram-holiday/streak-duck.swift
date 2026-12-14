@@ -167,19 +167,12 @@ private final class GlassgramStreakFlame: UIView {
 }
 
 private final class GlassgramStreakBadge: UIView {
-    private let background = CAGradientLayer()
     private let flame = GlassgramStreakFlame(frame: .zero)
     private let count = UILabel()
-    private var titleCenterY: CGFloat?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         self.isUserInteractionEnabled = false
-        self.background.cornerCurve = .continuous
-        self.background.borderWidth = 1
-        self.background.startPoint = CGPoint(x: 0.1, y: 0)
-        self.background.endPoint = CGPoint(x: 0.9, y: 1)
-        self.layer.addSublayer(self.background)
         self.addSubview(self.flame)
         self.count.font = .monospacedDigitSystemFont(ofSize: 16, weight: .bold)
         self.count.textColor = .white
@@ -196,28 +189,14 @@ private final class GlassgramStreakBadge: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        self.background.frame = self.bounds
-        self.background.cornerRadius = self.bounds.height / 2
-        CATransaction.commit()
-        let flameHeight = min(36.0, max(0, self.bounds.height - 4.0))
-        let flameWidth = min(33.0, flameHeight * 0.93)
-        let contentInset = flameHeight / 2 + 2.0
-        let centerY = min(self.bounds.height - contentInset, max(contentInset, self.titleCenterY ?? self.bounds.midY))
-        let flameX = min(11.0, max(5.0, self.bounds.width * 0.16))
-        self.flame.frame = CGRect(x: flameX, y: centerY - flameHeight / 2, width: flameWidth, height: flameHeight)
-        let countX = self.flame.frame.maxX + 3.0
-        self.count.frame = CGRect(x: countX, y: centerY - flameHeight / 2, width: max(0, self.bounds.width - countX - 9.0), height: flameHeight)
-    }
-
-    func updateFrame(_ frame: CGRect, titleCenterY: CGFloat?) {
-        self.frame = frame
-        let localCenterY = titleCenterY.map { $0 - frame.minY }
-        if self.titleCenterY != localCenterY {
-            self.titleCenterY = localCenterY
-            self.setNeedsLayout()
-        }
+        let inset = min(9.0, self.bounds.width * 0.10)
+        let availableWidth = max(0, self.bounds.width - inset * 2 - 3.0)
+        let countWidth = min(ceil(self.count.intrinsicContentSize.width), availableWidth * 0.57)
+        let flameWidth = min(33.0, max(0, self.bounds.height - 4.0) * 0.93, availableWidth - countWidth)
+        let flameHeight = flameWidth / 0.93
+        let flameX = (self.bounds.width - flameWidth - 3.0 - countWidth) / 2
+        self.flame.frame = CGRect(x: flameX, y: self.bounds.midY - flameHeight / 2, width: flameWidth, height: flameHeight)
+        self.count.frame = CGRect(x: self.flame.frame.maxX + 3.0, y: 0, width: countWidth, height: self.bounds.height)
     }
 
     func flameCenter(in view: UIView) -> CGPoint {
@@ -227,13 +206,12 @@ private final class GlassgramStreakBadge: UIView {
 
     func update(days: Int, pending: Bool) {
         let color = pending ? UIColor.systemGray : Self.color(for: days)
-        self.count.text = String(days)
+        let countText = String(days)
+        if self.count.text != countText {
+            self.count.text = countText
+            self.setNeedsLayout()
+        }
         self.flame.update(color: color, pending: pending)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        self.background.colors = [color.withAlphaComponent(0.31).cgColor, color.withAlphaComponent(0.09).cgColor]
-        self.background.borderColor = color.withAlphaComponent(pending ? 0.48 : 0.65).cgColor
-        CATransaction.commit()
     }
 
     static func color(for days: Int) -> UIColor {
@@ -1006,6 +984,7 @@ extension ChatControllerNode {
         guard defaults.bool(forKey: "glassgram.streak.enabled"),
               case let .peer(peerId) = self.chatLocation, peerId.namespace == Namespaces.Peer.CloudUser,
               peerId != self.context.account.peerId else {
+            self.controller?.chatTitleView?.setGlassgramStreakBadge(nil)
             self.glassgramStreakBadge.removeFromSuperview()
             self.glassgramStreakDuck.removeFromSuperview()
             self.glassgramStreakOverlay?.removeFromSuperview()
@@ -1033,15 +1012,10 @@ extension ChatControllerNode {
 
         let badge = self.glassgramStreakBadge
         if showFlame, days > 0 || recording != nil, let titleView = self.controller?.chatTitleView {
-            let pill = titleView.glassPillFrame ?? titleView.bounds
-            let titleRow = titleView.glassgramStreakTitleFrame
-            let height = max(0, min(40.0, pill.height - 4.0))
-            let width = min(pill.width * 0.52, CGFloat(61 + String(days).count * 10))
-            if badge.superview !== titleView { titleView.addSubview(badge) }
             badge.update(days: days, pending: recording?.armed ?? false)
-            let frame = CGRect(x: pill.maxX - width - 5, y: pill.midY - height / 2, width: width, height: height)
-            badge.updateFrame(frame, titleCenterY: titleRow?.midY)
+            titleView.setGlassgramStreakBadge(badge, width: CGFloat(61 + String(days).count * 10))
         } else {
+            self.controller?.chatTitleView?.setGlassgramStreakBadge(nil)
             badge.removeFromSuperview()
             self.glassgramStreakOverlay?.removeFromSuperview()
         }

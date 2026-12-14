@@ -4,6 +4,10 @@ import sys
 from pathlib import Path
 
 checkout, assets = map(Path, sys.argv[1:3])
+(checkout / "submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GlassgramGiftDuelController.swift").write_text(
+    (assets / "gift-duel.swift").read_text(encoding="utf-8"),
+    encoding="utf-8", newline="\n"
+)
 source = checkout / "submodules/TelegramUI/Components/Chat/ChatMessageGiftBubbleContentNode/Sources/ChatMessageGiftBubbleContentNode.swift"
 text = source.read_text(encoding="utf-8")
 def replace(before, after):
@@ -696,6 +700,22 @@ text = source.read_text(encoding="utf-8")
 replace(
     "    public var glassgramCraftAction: (() -> Void)?\n",
     "    public var glassgramCraftAction: (() -> Void)?\n    public var glassgramShowsProfileOwner = false\n    public var glassgramLocalUpgrade: (([StarGift.UniqueGift.Attribute]) -> ProfileGiftsContext.State.StarGift?)?\n"
+)
+replace(
+    '                items.append(.action(ContextMenuActionItem(text: presentationData.strings.Gift_View_Context_CopyLink,',
+    """                if gift.owner?.peerId == self.context.account.peerId || arguments.peerId == self.context.account.peerId {
+                    items.append(.action(ContextMenuActionItem(text: "Дуэль подарков", icon: { theme in
+                        UIImage(systemName: "bolt.shield")?.withTintColor(theme.contextMenu.primaryColor, renderingMode: .alwaysOriginal)
+                    }, action: { [weak controller, context = self.context] menu, _ in
+                        menu?.dismiss(completion: { [weak controller] in
+                            guard let controller, let duel = GlassgramGiftDuelController(context: context, gift: gift) else { return }
+                            let navigation = UINavigationController(rootViewController: duel)
+                            navigation.modalPresentationStyle = .pageSheet
+                            controller.present(navigation, animated: true)
+                        })
+                    })))
+                }
+                items.append(.action(ContextMenuActionItem(text: presentationData.strings.Gift_View_Context_CopyLink,"""
 )
 replace(
     "            guard let reference = self.subject.arguments?.reference else {\n                return\n            }\n            self.upgradeForm = nil",

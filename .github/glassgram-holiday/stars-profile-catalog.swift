@@ -11,6 +11,9 @@ final class GlassgramStarsCatalogController: UITableViewController {
     private var gifts: [StarGift.Gift] = []
     private var bears: [StarGift.UniqueGift] = []
     private var addedBears = Set<String>()
+    private var plane: StarGift.Gift?
+    private var planeLoading = false
+    private let planeRequest = MetaDisposable()
     private var collectionKey: String {
         GlassgramLocalStarGiftStore.collectionKey(peerId: self.peerId, accountId: self.context.account.peerId)
     }
@@ -53,7 +56,10 @@ final class GlassgramStarsCatalogController: UITableViewController {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    deinit { self.subscriptions.dispose() }
+    deinit {
+        self.subscriptions.dispose()
+        self.planeRequest.dispose()
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -65,13 +71,21 @@ final class GlassgramStarsCatalogController: UITableViewController {
         empty.textAlignment = .center
         empty.numberOfLines = 0
         self.loadBears()
+        self.plane = GlassgramLocalStarGiftStore.gifts(peerId: self.peerId, accountId: self.context.account.peerId)
+            .first(where: GlassgramLocalStarGiftStore.isTelegramPlane)
         self.tableView.backgroundView = self.bears.isEmpty ? empty : nil
         self.subscriptions.add((self.context.engine.payments.cachedStarGifts()
         |> deliverOnMainQueue).start(next: { [weak self] gifts in
             guard let self, let gifts else { return }
             self.gifts = gifts.compactMap { item in
-                if case let .generic(gift) = item { return gift }
+                if case let .generic(gift) = item, !GlassgramLocalStarGiftStore.isTelegramPlane(gift) { return gift }
                 return nil
+            }
+            if let plane = gifts.compactMap({ item -> StarGift.Gift? in
+                if case let .generic(gift) = item, GlassgramLocalStarGiftStore.isTelegramPlane(gift) { return gift }
+                return nil
+            }).first {
+                self.plane = plane
             }
             empty.text = "В каталоге пока нет подарков"
             self.tableView.backgroundView = self.gifts.isEmpty && self.bears.isEmpty ? empty : nil
@@ -80,14 +94,69 @@ final class GlassgramStarsCatalogController: UITableViewController {
         self.subscriptions.add(self.context.engine.payments.keepStarGiftsUpdated().start())
     }
 
+    private func loadPlane() {
+        guard !self.planeLoading else { return }
+        guard let manager = self.context.giftAuctionsManager else {
+            self.showPlaneUnavailable()
+            return
+        }
+        self.planeLoading = true
+        self.tableView.reloadData()
+        let auction = manager.auctionContext(for: .slug("TelegramPlane"))
+        |> mapToSignal { result -> Signal<GiftAuctionContext?, NoError> in
+            if let result { return .single(result) }
+            return manager.auctionContext(for: .slug("Plane"))
+        }
+        self.planeRequest.set((auction |> deliverOnMainQueue).start(next: { [weak self] auction in
+            guard let self else { return }
+            self.planeLoading = false
+            if let auction, case let .generic(gift) = auction.gift, GlassgramLocalStarGiftStore.isTelegramPlane(gift) {
+                self.plane = gift
+                self.addPlane(gift)
+            } else if let plane = self.plane {
+                self.addPlane(plane)
+            } else {
+                self.showPlaneUnavailable()
+            }
+            self.tableView.reloadData()
+        }))
+    }
+
+    private func showPlaneUnavailable() {
+        let alert = UIAlertController(title: "Telegram Plane", message: "Telegram не вернул данные подарка. Попробуй ещё раз.", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "ОК", style: .default))
+        self.present(alert, animated: true)
+    }
+
+    private func addPlane(_ gift: StarGift.Gift) {
+        if GlassgramLocalStarGiftStore.add(gift, peerId: self.peerId, accountId: self.context.account.peerId) {
+            self.tableView.reloadData()
+        }
+    }
+
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        return self.bears.count + self.gifts.count
+        return 1 + self.bears.count + self.gifts.count
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "starGift", for: indexPath) as! GlassgramStarsCatalogCell
-        if indexPath.row < self.bears.count {
-            let bear = self.bears[indexPath.row]
+        if indexPath.row == 0 {
+            let added = self.plane.map { plane in
+                GlassgramLocalStarGiftStore.gifts(peerId: self.peerId, accountId: self.context.account.peerId).contains { $0.id == plane.id }
+            } ?? false
+            cell.textLabel?.text = "Telegram Plane"
+            cell.detailTextLabel?.text = self.planeLoading ? "Загрузка…" : added ? "Добавлен в профиль" : "Добавить для улучшения"
+            cell.accessoryType = added ? .checkmark : .disclosureIndicator
+            if let plane = self.plane {
+                cell.displayAnimation(plane.file, context: self.context)
+            } else {
+                cell.clearAnimation()
+            }
+            return cell
+        }
+        let index = indexPath.row - 1
+        if index < self.bears.count {
+            let bear = self.bears[index]
             cell.textLabel?.text = bear.title
             cell.detailTextLabel?.text = "50 ⭐"
             cell.accessoryType = self.addedBears.contains(bear.slug) ? .checkmark : .none
@@ -96,7 +165,7 @@ final class GlassgramStarsCatalogController: UITableViewController {
             }
             return cell
         }
-        let gift = self.gifts[indexPath.row - self.bears.count]
+        let gift = self.gifts[index - self.bears.count]
         let added = GlassgramLocalStarGiftStore.gifts(peerId: self.peerId, accountId: self.context.account.peerId).contains { $0.id == gift.id }
         cell.configure(gift, context: self.context, added: added)
         return cell
@@ -104,8 +173,13 @@ final class GlassgramStarsCatalogController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        if indexPath.row < self.bears.count {
-            let bear = self.bears[indexPath.row]
+        if indexPath.row == 0 {
+            if let plane = self.plane { self.addPlane(plane) } else { self.loadPlane() }
+            return
+        }
+        let index = indexPath.row - 1
+        if index < self.bears.count {
+            let bear = self.bears[index]
             guard let current = self.collection(), !current.contains(where: { $0.slug == bear.slug }),
                   let data = try? JSONEncoder().encode([bear] + current) else { return }
             UserDefaults.standard.set(data, forKey: self.collectionKey)
@@ -114,7 +188,7 @@ final class GlassgramStarsCatalogController: UITableViewController {
             NotificationCenter.default.post(name: Notification.Name("GlassgramLocalGiftCollectionChanged"), object: nil)
             return
         }
-        let gift = self.gifts[indexPath.row - self.bears.count]
+        let gift = self.gifts[index - self.bears.count]
         if GlassgramLocalStarGiftStore.isChampagne(gift) {
             let menu = UIAlertController(title: "Шампанское", message: nil, preferredStyle: .alert)
             menu.addAction(UIAlertAction(title: "Добавить для улучшения", style: .default) { [weak self] _ in
@@ -183,7 +257,7 @@ private final class GlassgramStarsCatalogCell: UITableViewCell {
     }
 
     func displayAnimation(_ file: TelegramMediaFile, context: AccountContext) {
-        self.model?.removeFromSuperlayer()
+        self.clearAnimation()
         let model = InlineStickerItemLayer(
             context: context, userLocation: .other, attemptSynchronousLoad: true,
             emoji: ChatTextInputTextCustomEmojiAttribute(interactivelySelectedFromPackId: nil, fileId: file.fileId.id, file: file),
@@ -194,5 +268,10 @@ private final class GlassgramStarsCatalogCell: UITableViewCell {
         self.thumbnail.layer.addSublayer(model)
         model.isVisibleForAnimations = true
         self.model = model
+    }
+
+    func clearAnimation() {
+        self.model?.removeFromSuperlayer()
+        self.model = nil
     }
 }

@@ -27,13 +27,36 @@ __GIFT_LIST__
             if showHelp { self.glassgramShowLocalGiftHelp("Открой личный чат с собеседником.") }
             return
         }
+        let entry = gifts[number - 1]
+        let comment = arguments.dropFirst().first.map { String($0) }?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let _ = (self.context.engine.payments.cachedStarGifts()
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { [weak self] catalogue in
+            guard let self else { return }
+            if let catalogue {
+                for item in catalogue {
+                    if case let .generic(gift) = item, gift.id == entry.id {
+                        self.glassgramInsertStarGift(gift, peerId: peerId, comment: comment)
+                        return
+                    }
+                }
+            }
+            let winterModelsEnabled = UserDefaults.standard.object(forKey: "glassgram.gift.winterModels") as? Bool ?? true
+            guard winterModelsEnabled else {
+                if showHelp { self.glassgramShowLocalGiftHelp("Открой каталог подарков, чтобы загрузить обычную модель.") }
+                return
+            }
+            self.glassgramInsertWinterGift(number: number, entry: entry, peerId: peerId, comment: comment, showHelp: showHelp)
+        })
+    }
+
+    private func glassgramInsertWinterGift(number: Int, entry: (id: Int64, name: String, price: Int64), peerId: EnginePeer.Id, comment: String?, showHelp: Bool) {
         guard let url = Bundle.main.url(forResource: "GlassgramHoliday\(number)", withExtension: "tgs"),
               let data = try? Data(contentsOf: url) else {
             if showHelp { self.glassgramShowLocalGiftHelp("Анимация отсутствует в этой сборке.") }
             return
         }
 
-        let entry = gifts[number - 1]
         let resource = LocalFileMediaResource(fileId: -entry.id)
         self.context.account.postbox.mediaBox.storeResourceData(resource.id, data: data)
         let file = TelegramMediaFile(
@@ -54,10 +77,13 @@ __GIFT_LIST__
             perUserLimit: nil, lockedUntilDate: nil, auctionSlug: nil, auctionGiftsPerRound: nil,
             auctionStartDate: nil, upgradeVariantsCount: nil, background: nil
         )
-        let comment = arguments.dropFirst().first.map { String($0) }?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.glassgramInsertStarGift(gift, peerId: peerId, comment: comment)
+    }
+
+    private func glassgramInsertStarGift(_ gift: StarGift.Gift, peerId: EnginePeer.Id, comment: String?) {
         let caption = comment.flatMap { $0.isEmpty ? nil : self.glassgramScenarioEmojiText($0) }
         let myId = self.context.account.peerId
-        let convertStars = (entry.price * 85 + 50) / 100
+        let convertStars = (gift.price * 85 + 50) / 100
         let action = TelegramMediaAction(action: .starGift(
             gift: .generic(gift), convertStars: convertStars, text: caption?.text, entities: caption?.entities, nameHidden: false,
             savedToProfile: false, converted: false, upgraded: false, canUpgrade: false, upgradeStars: nil,

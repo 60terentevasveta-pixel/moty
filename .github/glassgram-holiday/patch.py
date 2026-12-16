@@ -47,7 +47,8 @@ replace(
                                 let isReceivedFromAnotherUser = !isSelfGift || (toPeerId == accountId && senderPeerId != nil && senderPeerId != accountId)
                                 let holidayModel = ChatMessageGiftBubbleContentNode.glassgramHolidayModels[gift.id]
                                 glassgramLocalGift = item.message.id.namespace == Namespaces.Message.Local && holidayModel != nil
-                                if glassgramLocalGift || (incoming && !isChannelGift && !item.presentationData.isPreview && !isRefunded && isReceivedFromAnotherUser) {
+                                let winterModelsEnabled = UserDefaults.standard.object(forKey: "glassgram.gift.winterModels") as? Bool ?? true
+                                if winterModelsEnabled && (glassgramLocalGift || (incoming && !isChannelGift && !item.presentationData.isPreview && !isRefunded && isReceivedFromAnotherUser)) {
                                     glassgramHolidayModel = holidayModel
                                 }
                                 if isSelfGift {

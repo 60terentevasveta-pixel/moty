@@ -1038,7 +1038,7 @@ jobs:
                   tableView.tableFooterView = UIView()
               }
               override func numberOfSections(in tableView: UITableView) -> Int { 1 }
-              override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { self.hasCraftSettings ? self.receiptSnowRow + 1 : 2 }
+              override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { self.hasCraftSettings ? self.receiptSnowRow + 2 : 2 }
               override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
                   if self.streakDaysKey != nil {
                       return "Видимость огонька и утки действует во всех личных чатах. Число дней, режим записи и оформление утки сохраняются для этого чата."
@@ -1049,6 +1049,15 @@ jobs:
                   let cell = tableView.dequeueReusableCell(withIdentifier: "headerSetting", for: indexPath)
                   cell.accessoryView = nil
                   cell.accessoryType = .none
+                  if self.hasCraftSettings && indexPath.row == self.receiptSnowRow + 1 {
+                      let toggle = UISwitch()
+                      toggle.isOn = UserDefaults.standard.object(forKey: "glassgram.gift.winterModels") as? Bool ?? true
+                      toggle.addTarget(self, action: #selector(self.winterGiftModelsToggled(_:)), for: .valueChanged)
+                      cell.textLabel?.text = "Зимние модели подарков"
+                      cell.accessoryView = toggle
+                      cell.selectionStyle = .none
+                      return cell
+                  }
                   if self.hasCraftSettings && indexPath.row == self.receiptSnowRow {
                       let toggle = UISwitch()
                       toggle.isOn = UserDefaults.standard.object(forKey: "glassgram.gift.receiptSnow") as? Bool ?? true
@@ -1228,6 +1237,9 @@ jobs:
               }
               @objc private func receiptSnowToggled(_ sender: UISwitch) {
                   UserDefaults.standard.set(sender.isOn, forKey: "glassgram.gift.receiptSnow")
+              }
+              @objc private func winterGiftModelsToggled(_ sender: UISwitch) {
+                  UserDefaults.standard.set(sender.isOn, forKey: "glassgram.gift.winterModels")
               }
               @objc private func streakToggled(_ sender: UISwitch) {
                   UserDefaults.standard.set(sender.isOn, forKey: "glassgram.streak.enabled")

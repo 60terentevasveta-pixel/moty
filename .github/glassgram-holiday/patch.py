@@ -134,7 +134,8 @@ replace(
 """,
     """                let useSnow = self.isStarGift && item.message.effectivelyIncoming(item.context.account.peerId)
                 Queue.mainQueue().after(self.isStarGift ? 0.1 : 1.0) {
-                    if useSnow {
+                    let snowEnabled = UserDefaults.standard.object(forKey: "glassgram.gift.receiptSnow") as? Bool ?? true
+                    if useSnow && snowEnabled {
                         guard !UIAccessibility.isReduceMotionEnabled,
                               let view = item.controllerInteraction.chatControllerNode()?.view,
                               view.window != nil, view.bounds.width >= 1.0, view.bounds.height >= 1.0 else {
@@ -226,7 +227,7 @@ for index in range(1, 12):
     name = f"GlassgramHoliday{index}.tgs"
     shutil.copyfile(assets / name, resources / name)
 
-for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), *assets.glob("GlassgramDuckSticker*.tgs"), assets / "GlassgramDressedUp.tgs", assets / "GlassgramCandleDurov.tgs", assets / "GlassgramRedo.tgs", assets / "GlassgramDurovPepes.tgs", assets / "GlassgramPepePattern.tgs", assets / "GlassgramEye.tgs", assets / "GlassgramGrinch.tgs", assets / "GlassgramChristmasBox.tgs", assets / "GlassgramShampoLove.tgs", assets / "GlassgramBocal.tgs", assets / "GlassgramSantaHat.tgs"]:
+for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), *assets.glob("GlassgramDuckSticker*.tgs"), assets / "GlassgramDressedUp.tgs", assets / "GlassgramCandleDurov.tgs", assets / "GlassgramRedo.tgs", assets / "GlassgramDurovPepes.tgs", assets / "GlassgramPepePattern.tgs", assets / "GlassgramEye.tgs", assets / "GlassgramGrinch.tgs", assets / "GlassgramChristmasBox.tgs", assets / "GlassgramShampoLove.tgs", assets / "GlassgramBocal.tgs", assets / "GlassgramSantaHat.tgs", assets / "GlassgramRedoFlight.tgs"]:
     shutil.copyfile(asset, resources / asset.name)
 
 source = checkout / "submodules/TelegramUI/Sources/ChatControllerNode.swift"
@@ -836,9 +837,10 @@ replace(
                         self.inProgress = false
                         let isBox = GlassgramLocalStarGiftStore.isChristmasBox(gift)
                         let isChampagne = GlassgramLocalStarGiftStore.isChampagne(gift)
-                        self.glassgramPreviewIdBase = isChampagne ? -915060 : (isBox ? -915050 : -915030)
+                        let isPlane = GlassgramLocalStarGiftStore.isTelegramPlane(gift)
+                        self.glassgramPreviewIdBase = isPlane ? -915350 : (isChampagne ? -915060 : (isBox ? -915050 : -915030))
                         guard let data,
-                              let heart = self.glassgramMakeHeartUpgrade(original: data, isBox: isBox, isChampagne: isChampagne) else {
+                              let heart = self.glassgramMakeHeartUpgrade(original: data, isBox: isBox, isChampagne: isChampagne, isPlane: isPlane) else {
                             self.updated()
                             return
                         }
@@ -854,13 +856,22 @@ replace(
     "        fileprivate var glassgramHeartResult: [StarGift.UniqueGift.Attribute]?",
     """        fileprivate var glassgramHeartResult: [StarGift.UniqueGift.Attribute]?
 
-        private func glassgramMakeHeartUpgrade(original: Data, isBox: Bool, isChampagne: Bool) -> (preview: [StarGift.UniqueGift.Attribute], result: [StarGift.UniqueGift.Attribute])? {
+        private func glassgramMakeHeartUpgrade(original: Data, isBox: Bool, isChampagne: Bool, isPlane: Bool) -> (preview: [StarGift.UniqueGift.Attribute], result: [StarGift.UniqueGift.Attribute])? {
             func file(_ name: String, _ ext: String, _ id: Int64) -> TelegramMediaFile? {
                 guard let url = Bundle.main.url(forResource: name, withExtension: ext),
                       let data = try? Data(contentsOf: url) else { return nil }
                 return GlassgramLocalStarGiftStore.heartMedia(account: self.context.account, data: data, name: url.lastPathComponent, ext: ext, id: id)
             }
-            let modelFile = isChampagne ? file("GlassgramShampoLove", "tgs", -915055) : isBox ? file("GlassgramChristmasBox", "tgs", -915045) : GlassgramLocalStarGiftStore.luckyHeartMedia(account: self.context.account)
+            let modelFile: TelegramMediaFile?
+            if isPlane {
+                modelFile = file("GlassgramRedoFlight", "tgs", -915355)
+            } else if isChampagne {
+                modelFile = file("GlassgramShampoLove", "tgs", -915055)
+            } else if isBox {
+                modelFile = file("GlassgramChristmasBox", "tgs", -915045)
+            } else {
+                modelFile = GlassgramLocalStarGiftStore.luckyHeartMedia(account: self.context.account)
+            }
             guard let model = modelFile,
                   let pattern = file(isBox ? "GlassgramSantaHat" : "GlassgramHeart4", "tgs", isBox ? -915041 : -915002) else { return nil }
             let black: StarGift.UniqueGift.Attribute = .backdrop(name: isChampagne ? "Onyx Black" : "Black", id: isChampagne ? 915055 : 915001, innerColor: 0x191919, outerColor: 0x000000, patternColor: 0x494949, textColor: 0xffffff, rarity: .permille(isBox ? 5 : 10))
@@ -880,8 +891,16 @@ replace(
                     guard channels.count >= 3 else { return channels }
                     let color = UIColor(red: CGFloat(channels[0]), green: CGFloat(channels[1]), blue: CGFloat(channels[2]), alpha: 1)
                     var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
-                    guard color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha), saturation > 0.12 else { return channels }
-                    let shifted = UIColor(hue: (hue + shift).truncatingRemainder(dividingBy: 1), saturation: saturation, brightness: brightness, alpha: 1)
+                    guard color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) else { return channels }
+                    let shifted: UIColor
+                    if isPlane {
+                        guard shift >= 0 else { return channels }
+                        let tintStrength = 0.50 * (1.0 - brightness * 0.55)
+                        shifted = UIColor(hue: shift, saturation: max(tintStrength, saturation * 0.65), brightness: brightness, alpha: 1)
+                    } else {
+                        guard saturation > 0.12 else { return channels }
+                        shifted = UIColor(hue: (hue + shift).truncatingRemainder(dividingBy: 1), saturation: saturation, brightness: brightness, alpha: 1)
+                    }
                     var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
                     guard shifted.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return channels }
                     return [Double(red), Double(green), Double(blue)] + Array(channels.dropFirst(3))
@@ -905,7 +924,10 @@ replace(
                 return updated
             }
 
-            let colors: [(String, CGFloat)] = [("Pink", 0), ("Blue", 0.65), ("Purple", 0.83), ("Gold", 0.22)]
+            let colors: [(String, CGFloat)] = isPlane
+                ? [("Silver", -1), ("Ice Blue", 0.56), ("Lilac", 0.75), ("Champagne Gold", 0.12)]
+                : [("Pink", 0), ("Blue", 0.65), ("Purple", 0.83), ("Gold", 0.22)]
+            let previewFileName = isPlane ? "TelegramPlane.tgs" : (isChampagne ? "Champagne.tgs" : (isBox ? "GiftBox.tgs" : "Heart.tgs"))
             let previews = colors.enumerated().compactMap { index, color -> StarGift.UniqueGift.Attribute? in
                 guard let data = try? JSONSerialization.data(withJSONObject: recolor(animation, shift: color.1)) else { return nil }
                 let id = self.glassgramPreviewIdBase - Int64(index)
@@ -915,7 +937,7 @@ replace(
                 if let image = drawing.generateImage() {
                     GiftCompositionComponent.glassgramSetHeartPreview(image, id: id)
                 }
-                let media = GlassgramLocalStarGiftStore.heartMedia(account: self.context.account, data: TGGZipData(data, 6), name: isChampagne ? "Champagne.tgs" : (isBox ? "GiftBox.tgs" : "Heart.tgs"), ext: "tgs", id: id)
+                let media = GlassgramLocalStarGiftStore.heartMedia(account: self.context.account, data: TGGZipData(data, 6), name: previewFileName, ext: "tgs", id: id)
                 return .model(name: color.0, file: media, rarity: .permille(250), crafted: false)
             }
             guard previews.count == colors.count else { return nil }
@@ -925,6 +947,12 @@ replace(
                 .backdrop(name: "Blue", id: 915003, innerColor: 0x4f8ac3, outerColor: 0x22396f, patternColor: 0xa8d8ff, textColor: 0xffffff, rarity: .permille(2)),
                 .backdrop(name: "Gold", id: 915004, innerColor: 0xac792d, outerColor: 0x563623, patternColor: 0xffdb9f, textColor: 0xffffff, rarity: .permille(2))
             ]
+            if isPlane {
+                let modelAttribute: StarGift.UniqueGift.Attribute = .model(name: "Redo Flight", file: model, rarity: .permille(1), crafted: false)
+                let symbol: StarGift.UniqueGift.Attribute = .pattern(name: "Spark", file: spark, rarity: .permille(5))
+                let backdrop: StarGift.UniqueGift.Attribute = .backdrop(name: "Black", id: 915355, innerColor: 0x191919, outerColor: 0x000000, patternColor: 0x494949, textColor: 0xffffff, rarity: .permille(10))
+                return (previews + patterns + backdrops, [modelAttribute, symbol, backdrop])
+            }
             let result: StarGift.UniqueGift.Attribute = .model(name: isChampagne ? "Shampo Love" : (isBox ? "Christmas box" : "Lucky heart"), file: model, rarity: .permille(isChampagne ? 5 : (isBox ? 1 : 2)), crafted: false)
             return (previews + patterns + backdrops, [result, hearts, black])
         }"""
@@ -985,10 +1013,10 @@ for index in range(1, 4):
     text = text[:start] + content + text[end:]
 replace("import TelegramCore\n", "import TelegramCore\nimport GZip\nimport LottieBinding\n")
 replace('                        giftTitle = "\\(uniqueGift.title) #\\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: environment.dateTimeFormat))"', '                        giftTitle = uniqueGift.slug.hasPrefix("glassgram-seasonal-") ? uniqueGift.title : "\\(uniqueGift.title) #\\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: environment.dateTimeFormat))"')
-replace('                    titleString = uniqueGift.title + " **#\\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: environment.dateTimeFormat))**"', '                    titleString = (uniqueGift.slug.hasPrefix("glassgram-seasonal-") || (state.justUpgraded && uniqueGift.giftId == 6028601630662853006 && uniqueGift.slug.hasPrefix("glassgram-upgrade-"))) ? uniqueGift.title : uniqueGift.title + " **#\\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: environment.dateTimeFormat))**"')
+replace('                    titleString = uniqueGift.title + " **#\\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: environment.dateTimeFormat))**"', '                    titleString = (uniqueGift.slug.hasPrefix("glassgram-seasonal-") || state.justUpgraded) ? uniqueGift.title : uniqueGift.title + " **#\\(formatCollectibleNumber(uniqueGift.number, dateTimeFormat: environment.dateTimeFormat))**"')
 replace('                    tableItems.insert(.init(\n                        id: "availability",\n                        title: strings.Gift_Unique_Availability,\n                        component: AnyComponent(\n                            MultilineTextComponent(text: .plain(NSAttributedString(string: strings.Gift_Unique_Issued("\\(issuedString)/\\(totalString)").string, font: tableFont, textColor: tableTextColor)))\n                        )\n                    ), at: hasOriginalInfo ? tableItems.count - 1 : tableItems.count)', '                    if !uniqueGift.slug.hasPrefix("glassgram-seasonal-") {\n                        tableItems.insert(.init(\n                            id: "availability",\n                            title: strings.Gift_Unique_Availability,\n                            component: AnyComponent(\n                                MultilineTextComponent(text: .plain(NSAttributedString(string: strings.Gift_Unique_Issued("\\(issuedString)/\\(totalString)").string, font: tableFont, textColor: tableTextColor)))\n                            )\n                        ), at: hasOriginalInfo ? tableItems.count - 1 : tableItems.count)\n                    }')
 replace('                                if peer.id == component.context.account.peerId, peer.isPremium {', '                                let showsProfileStatus = (controller() as? GiftViewScreen)?.glassgramShowsProfileOwner == true\n                                    || uniqueGift.slug.hasPrefix("glassgram-craft-") || uniqueGift.slug.hasPrefix("glassgram-upgrade-")\n                                if peer.isPremium && (peer.id == component.context.account.peerId || (showsProfileStatus && peer.emojiStatus != nil)) {')
-replace('                    if !"".isEmpty, state.justUpgraded {', '                    if state.justUpgraded, uniqueGift.map({ $0.giftId == 6028601630662853006 && $0.slug.hasPrefix("glassgram-upgrade-") }) == true {')
+replace('                    if !"".isEmpty, state.justUpgraded {', '                    if state.justUpgraded, uniqueGift?.slug.hasPrefix("glassgram-seasonal-") == false {')
 source.write_text(text, encoding="utf-8", newline="\n")
 
 source = checkout / "submodules/TelegramUI/Components/Gifts/GiftViewScreen/BUILD"

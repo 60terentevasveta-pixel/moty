@@ -26,13 +26,15 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
     private let context: AccountContext
     private let peerId: EnginePeer.Id
     private let collection: Int64
+    private let winterBearRecipe: Bool
     private let key: String
     private let statePromise = Promise<CraftGiftsContext.State>()
 
-    init(context: AccountContext, collection: Int64, peerId: EnginePeer.Id) {
+    init(context: AccountContext, collection: Int64, peerId: EnginePeer.Id, startingSlug: String) {
         self.context = context
         self.peerId = peerId
         self.collection = collection
+        self.winterBearRecipe = startingSlug.hasPrefix(GlassgramLocalStarGiftStore.winterBearIngredientPrefix)
         self.key = GlassgramLocalStarGiftStore.collectionKey(peerId: peerId, accountId: context.account.peerId)
         DispatchQueue.main.async { [weak self] in self?.reload() }
     }
@@ -62,6 +64,8 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
 
     private func canUse(_ gift: StarGift.UniqueGift) -> Bool {
         guard gift.giftId == self.collection, gift.giftAddress == nil, gift.hostPeerId == nil else { return false }
+        let isRegularBearIngredient = gift.slug.hasPrefix(GlassgramLocalStarGiftStore.winterBearIngredientPrefix)
+        guard isRegularBearIngredient == self.winterBearRecipe else { return false }
         if let chance = gift.craftChancePermille { return chance > 0 }
         return !gift.slug.hasPrefix("glassgram-craft-")
     }
@@ -119,6 +123,17 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         }
         if self.collection == GlassgramLocalStarGiftStore.figureId { return self.dressFigure(slugs) }
         let selected = self.collectionGifts().filter { slugs.contains($0.slug) && self.canUse($0) }
+        if self.winterBearRecipe {
+            let expected = Set((1...4).map { GlassgramLocalStarGiftStore.winterBearIngredientPrefix + String($0) })
+            guard selected.count == 4, slugs == expected,
+                  let model = self.animation("GlassgramWinterBear", id: -915365),
+                  let hat = self.animation("GlassgramSantaHat", id: -915041) else { return .fail(.unavailable) }
+            return self.finishCraft(slugs: slugs, attributes: [
+                .model(name: "Winter Bear", file: model, rarity: .permille(3), crafted: true),
+                .backdrop(name: "Black", id: 915001, innerColor: 0x191919, outerColor: 0x000000, patternColor: 0x494949, textColor: 0xffffff, rarity: .permille(10)),
+                .pattern(name: "Santa Hat", file: hat, rarity: .permille(5))
+            ], title: "Winter Bear")
+        }
         let champagneSet = Set((1...4).map { "glassgram-seasonal-champagne-\($0)" })
         if selected.count == 4, slugs == champagneSet {
             guard let model = self.animation("GlassgramBocal", id: -915056),
@@ -180,8 +195,9 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         let gifts = self.collectionGifts()
         let inputs = gifts.filter { slugs.contains($0.slug) && self.canUse($0) }
         guard inputs.count == slugs.count, let base = inputs.first else { return .fail(.unavailable) }
+        let resultId = self.winterBearRecipe ? Int64.random(in: Int64.min ... -1) : base.id
         let result = StarGift.UniqueGift(
-            id: base.id, giftId: base.giftId, title: title ?? base.title, number: title == "Love bear" ? 1 : base.number,
+            id: resultId, giftId: base.giftId, title: title ?? base.title, number: title == "Love bear" ? 1 : base.number,
             slug: "glassgram-craft-\(UUID().uuidString)", owner: .peerId(self.peerId), attributes: attributes,
             availability: title == "Love bear" ? .init(issued: 1, total: 100) : base.availability, giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
             releasedBy: base.releasedBy, valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil,

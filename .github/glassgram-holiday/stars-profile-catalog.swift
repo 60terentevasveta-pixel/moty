@@ -115,6 +115,21 @@ final class GlassgramStarsCatalogController: UITableViewController {
             return
         }
         let gift = self.gifts[indexPath.row - self.bears.count]
+        if GlassgramLocalStarGiftStore.isRegularBear(gift) {
+            let menu = UIAlertController(title: "Мишка за 15 звёзд", message: nil, preferredStyle: .alert)
+            menu.addAction(UIAlertAction(title: "Добавить одного мишку", style: .default) { [weak self] _ in
+                guard let self else { return }
+                if GlassgramLocalStarGiftStore.add(gift, peerId: self.peerId, accountId: self.context.account.peerId) {
+                    self.tableView.reloadData()
+                }
+            })
+            menu.addAction(UIAlertAction(title: "Добавить 4 мишек для крафта", style: .default) { [weak self] _ in
+                self?.addCraftIngredients(gift, title: "Мишка", prefix: GlassgramLocalStarGiftStore.winterBearIngredientPrefix, idBase: -915360)
+            })
+            menu.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+            self.present(menu, animated: true)
+            return
+        }
         if GlassgramLocalStarGiftStore.isChampagne(gift) {
             let menu = UIAlertController(title: "Шампанское", message: nil, preferredStyle: .alert)
             menu.addAction(UIAlertAction(title: "Добавить для улучшения", style: .default) { [weak self] _ in
@@ -124,7 +139,7 @@ final class GlassgramStarsCatalogController: UITableViewController {
                 }
             })
             menu.addAction(UIAlertAction(title: "Добавить 4 бутылки для крафта", style: .default) { [weak self] _ in
-                self?.addChampagneForCraft(gift)
+                self?.addCraftIngredients(gift, title: "Champagne", prefix: "glassgram-seasonal-champagne-", idBase: -915300)
             })
             menu.addAction(UIAlertAction(title: "Отмена", style: .cancel))
             self.present(menu, animated: true)
@@ -134,16 +149,16 @@ final class GlassgramStarsCatalogController: UITableViewController {
             tableView.reloadRows(at: [indexPath], with: .none)
         }
     }
-    private func addChampagneForCraft(_ gift: StarGift.Gift) {
+    private func addCraftIngredients(_ gift: StarGift.Gift, title: String, prefix: String, idBase: Int64) {
         guard let current = self.collection() else { return }
         let missing = (1...4).filter { index in
-            !current.contains { $0.slug == "glassgram-seasonal-champagne-\(index)" }
+            !current.contains { $0.slug == prefix + String(index) }
         }
         let bottles = missing.map { index in
             StarGift.UniqueGift(
-                id: -915300 - Int64(index), giftId: gift.id, title: "Champagne",
-                number: Int32(index), slug: "glassgram-seasonal-champagne-\(index)", owner: nil,
-                attributes: [.model(name: "Champagne", file: gift.file, rarity: .rare, crafted: false)],
+                id: idBase - Int64(index), giftId: gift.id, title: title,
+                number: Int32(index), slug: prefix + String(index), owner: nil,
+                attributes: [.model(name: title, file: gift.file, rarity: .rare, crafted: false)],
                 availability: .init(issued: 4, total: 4), giftAddress: nil, resellAmounts: nil,
                 resellForTonOnly: false, releasedBy: gift.releasedBy, valueAmount: nil, valueCurrency: nil,
                 valueUsdAmount: nil, flags: [], themePeerId: nil, peerColor: nil, hostPeerId: nil,

@@ -228,7 +228,7 @@ for index in range(1, 12):
     name = f"GlassgramHoliday{index}.tgs"
     shutil.copyfile(assets / name, resources / name)
 
-for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), *assets.glob("GlassgramDuckSticker*.tgs"), assets / "GlassgramDressedUp.tgs", assets / "GlassgramCandleDurov.tgs", assets / "GlassgramRedo.tgs", assets / "GlassgramDurovPepes.tgs", assets / "GlassgramPepePattern.tgs", assets / "GlassgramEye.tgs", assets / "GlassgramGrinch.tgs", assets / "GlassgramChristmasBox.tgs", assets / "GlassgramShampoLove.tgs", assets / "GlassgramBocal.tgs", assets / "GlassgramSantaHat.tgs", assets / "GlassgramRedoFlight.tgs"]:
+for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), *assets.glob("GlassgramDuckSticker*.tgs"), assets / "GlassgramDressedUp.tgs", assets / "GlassgramCandleDurov.tgs", assets / "GlassgramRedo.tgs", assets / "GlassgramDurovPepes.tgs", assets / "GlassgramPepePattern.tgs", assets / "GlassgramEye.tgs", assets / "GlassgramGrinch.tgs", assets / "GlassgramChristmasBox.tgs", assets / "GlassgramShampoLove.tgs", assets / "GlassgramBocal.tgs", assets / "GlassgramSantaHat.tgs", assets / "GlassgramRedoFlight.tgs", assets / "GlassgramWinterBear.tgs"]:
     shutil.copyfile(asset, resources / asset.name)
 
 source = checkout / "submodules/TelegramUI/Sources/ChatControllerNode.swift"
@@ -549,7 +549,7 @@ replace(
     "        let craftContext = CraftGiftsContext(account: context.account, giftId: gift.giftId)\n",
     """        let craftContext: any GlassgramGiftCraftDataSource
         if glassgramLocal {
-            craftContext = GlassgramLocalGiftCraftDataSource(context: context, collection: gift.giftId, peerId: glassgramLocalPeerId ?? context.account.peerId)
+            craftContext = GlassgramLocalGiftCraftDataSource(context: context, collection: gift.giftId, peerId: glassgramLocalPeerId ?? context.account.peerId, startingSlug: gift.slug)
         } else {
             craftContext = CraftGiftsContext(account: context.account, giftId: gift.giftId)
         }
@@ -569,7 +569,7 @@ replace(
 )
 replace(
     'let rawDescriptionString = environment.strings.Gift_Craft_Description(giftTitle).string',
-    'let rawDescriptionString = component.gift.slug.hasPrefix("glassgram-outfit-") ? (GlassgramLocalStarGiftStore.figureUsesCandle ? "Добавьте Eternal Candle из профиля." : GlassgramLocalStarGiftStore.figureUsesPepe ? "Добавьте Plush Pepe и Light Sword #79292 из профиля." : (GlassgramLocalStarGiftStore.figureUsesRedo ? "Добавьте Redo и кроссовки из профиля." : "Добавьте лонгслив и кроссовки из профиля.")) : component.craftContext.isLocal ? "Добавьте до 4 подарков для изготовления." : environment.strings.Gift_Craft_Description(giftTitle).string'
+    'let rawDescriptionString = component.gift.slug.hasPrefix("glassgram-outfit-") ? (GlassgramLocalStarGiftStore.figureUsesCandle ? "Добавьте Eternal Candle из профиля." : GlassgramLocalStarGiftStore.figureUsesPepe ? "Добавьте Plush Pepe и Light Sword #79292 из профиля." : (GlassgramLocalStarGiftStore.figureUsesRedo ? "Добавьте Redo и кроссовки из профиля." : "Добавьте лонгслив и кроссовки из профиля.")) : component.gift.slug.hasPrefix(GlassgramLocalStarGiftStore.winterBearIngredientPrefix) ? "Добавьте 4 обычных мишек для изготовления." : component.craftContext.isLocal ? "Добавьте до 4 подарков для изготовления." : environment.strings.Gift_Craft_Description(giftTitle).string'
 )
 replace(
     "string: environment.strings.Gift_Craft_Title,",
@@ -602,7 +602,7 @@ replace(
 replace('ribbon: GiftItemComponent.Ribbon(text: ribbonText, font: .monospaced, color: ribbonColor, outline: nil),', 'ribbon: gift.gift.slug.hasPrefix("glassgram-seasonal-") ? nil : GiftItemComponent.Ribbon(text: ribbonText, font: .monospaced, color: ribbonColor, outline: nil),')
 replace(
     "isEnabled: state.displayInfo ? true : state.selectedGiftIds.count > 0,",
-    'isEnabled: state.displayInfo || state.displayFailure || (component.gift.slug.hasPrefix("glassgram-outfit-") ? state.selectedGiftIds.count == GlassgramLocalStarGiftStore.figureIngredientCount : state.selectedGiftIds.count > 0),'
+    'isEnabled: state.displayInfo || state.displayFailure || (component.gift.slug.hasPrefix("glassgram-outfit-") ? state.selectedGiftIds.count == GlassgramLocalStarGiftStore.figureIngredientCount : component.gift.slug.hasPrefix(GlassgramLocalStarGiftStore.winterBearIngredientPrefix) ? state.selectedGiftIds.count == 4 : state.selectedGiftIds.count > 0),'
 )
 source.write_text(text, encoding="utf-8", newline="\n")
 
@@ -1102,30 +1102,5 @@ replace(
     """                    itemView.isHidden = isFigure && index >= GlassgramLocalStarGiftStore.figureIngredientCount
                     stickerViews.append(itemView)"""
 )
-replace(
-    "        private let backgroundView = GlassBackgroundView()",
-    "        private let backgroundView = GlassBackgroundView()\n        private let slotContentView = UIView()"
-)
-replace(
-    "            self.addSubview(self.backgroundView)",
-    "            self.addSubview(self.backgroundView)\n            self.addSubview(self.slotContentView)"
-)
-text = text.replace("self.backgroundView.contentView", "self.slotContentView")
-replace(
-    "            transition.setFrame(view: self.backgroundView, frame: backgroundFrame)",
-    """            transition.setFrame(view: self.backgroundView, frame: backgroundFrame)
-            transition.setFrame(view: self.slotContentView, frame: backgroundFrame)
-            self.backgroundView.isHidden = component.gift != nil"""
-)
-replace('subject: .uniqueGift(gift: gift.gift, price: nil),\n                            ribbon: nil,\n                            resellPrice: nil,\n                            isHidden: false,\n                            isSelected: false,\n                            isPinned: false,\n                            isEditing: false,\n                            mode: .grid,\n                            cornerRadius: 28.0,\n                            action: nil,\n                            contextAction: nil', 'subject: .uniqueGift(gift: gift.gift, price: nil),\n                            ribbon: nil,\n                            resellPrice: nil,\n                            isHidden: false,\n                            isSelected: false,\n                            isPinned: false,\n                            isEditing: false,\n                            mode: .grid,\n                            cornerRadius: 28.0,\n                            showsCardBackground: false,\n                            action: nil,\n                            contextAction: nil')
 replace('transition.setAlpha(view: self.addIcon, alpha: component.isCrafting ? 0.0 : 1.0)', 'transition.setAlpha(view: self.addIcon, alpha: component.gift == nil && !component.isCrafting ? 1.0 : 0.0)')
-source.write_text(text, encoding="utf-8", newline="\n")
-
-source = checkout / "submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift"
-text = source.read_text(encoding="utf-8")
-replace('    let allowAnimations: Bool\n', '    let allowAnimations: Bool\n    let showsCardBackground: Bool\n')
-replace('        selectionStyle: SelectionStyle = .inner,\n', '        selectionStyle: SelectionStyle = .inner,\n        showsCardBackground: Bool = true,\n')
-replace('        self.allowAnimations = allowAnimations\n', '        self.allowAnimations = allowAnimations\n        self.showsCardBackground = showsCardBackground\n')
-replace('        if lhs.allowAnimations != rhs.allowAnimations {', '        if lhs.allowAnimations != rhs.allowAnimations || lhs.showsCardBackground != rhs.showsCardBackground {')
-replace('            transition.setFrame(layer: self.backgroundLayer, frame: backgroundFrame)', '            transition.setFrame(layer: self.backgroundLayer, frame: backgroundFrame)\n            self.backgroundLayer.isHidden = !component.showsCardBackground\n            self.patternView.view?.isHidden = !component.showsCardBackground')
 source.write_text(text, encoding="utf-8", newline="\n")

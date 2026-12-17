@@ -189,6 +189,12 @@ extension GlassgramLocalStarGiftStore {
         return gift.id == 6028601630662853006 && gift.price == 50
     }
 
+    public static let winterBearIngredientPrefix = "glassgram-seasonal-regular-bear-"
+
+    public static func isRegularBear(_ gift: StarGift.Gift) -> Bool {
+        return gift.id == 5170233102089322756 && gift.price == 15
+    }
+
     public static func isTelegramPin(_ gift: StarGift.Gift) -> Bool {
         return [gift.auctionSlug, gift.title].compactMap { $0 }.contains {
             $0.lowercased().filter { $0.isLetter } == "telegrampin"

@@ -1,6 +1,7 @@
 import re
 import sys
 from pathlib import Path
+from textwrap import dedent, indent
 
 
 root = Path(sys.argv[1]) / "submodules/TelegramUI"
@@ -67,11 +68,11 @@ patch("Sources/ChatControllerOpenMessageReactionContextMenu.swift", [
                 let wallet = GlassgramDemoStarsController(accountId: accountId, startWithPurchase: true)
                 self?.present(UINavigationController(rootViewController: wallet), animated: true)
             },
-            apply: { [weak self] amount in
+            apply: { [weak self] amount, transitionOut in
                 guard let self, GlassgramDemoStarsController.supportPost(accountId: accountId, postKey: postKey, destination: destination, amount: amount) else {
                     return false
                 }
-                self.chatDisplayNode.historyNode.requestMessageUpdate(postId)
+                self.animatePostStarsFlight(message: message, transitionOut: transitionOut, isBecomingTop: false, onDevice: true)
                 return true
             }
         )
@@ -87,6 +88,75 @@ patch("Sources/ChatControllerOpenMessageReactionContextMenu.swift", [
             }, completion: { [weak self] amount, privacy, isBecomingTop, transitionOut in""",
     ),
 ])
+
+reaction_controller = root / "Sources/ChatControllerOpenMessageReactionContextMenu.swift"
+reaction_source = reaction_controller.read_text(encoding="utf-8")
+flight_start = "                var sourceItemNode: ChatMessageItemView?\n"
+flight_end = "                let _ = self.context.engine.messages.sendStarsReaction(id: message.id, count: Int(amount), privacy: privacy)"
+before_flight, flight_marker, remainder = reaction_source.partition(flight_start)
+flight_body, send_marker, after_flight = remainder.partition(flight_end)
+if not flight_marker or not send_marker:
+    raise RuntimeError(f"{reaction_controller}: could not isolate the native real-Stars animation")
+
+flight_body = indent(dedent(flight_marker + flight_body).rstrip(), "        ")
+flight_body = flight_body.replace(
+    "if itemNode.item?.message.id == message.id {",
+    "if itemNode.item?.content.contains(where: { $0.0.id == message.id }) == true {",
+    1,
+)
+flight_body = flight_body.replace(
+    "let availableReactions = item.associatedData.availableReactions, let targetView = itemNode.targetReactionView(value: .stars) {",
+    "let availableReactions = item.associatedData.availableReactions {",
+    1,
+).replace(
+    "            if let reactionItem {",
+    """            if let reactionItem, let window = self.view.window, transitionOut.sourceView.window != nil {
+                let reactionTarget = itemNode.targetReactionView(value: .stars)
+                let localAnchor: UIView?
+                if onDevice {
+                    let contentFrame = itemNode.contentFrame()
+                    let anchorFrame = reactionTarget.map { $0.convert($0.bounds, to: itemNode.view) }
+                        ?? CGRect(x: contentFrame.minX + 14.0, y: max(contentFrame.minY, contentFrame.maxY - 38.0), width: 28.0, height: 28.0)
+                    let anchor = UIView(frame: anchorFrame)
+                    anchor.isUserInteractionEnabled = false
+                    itemNode.view.addSubview(anchor)
+                    localAnchor = anchor
+                } else {
+                    localAnchor = nil
+                }
+                guard let targetView = localAnchor ?? reactionTarget else { return }""",
+    1,
+).replace(
+    "self.view.window?.addSubview(standaloneReactionAnimation.view)",
+    "window.addSubview(standaloneReactionAnimation.view)",
+    1,
+)
+flight_body = flight_body.replace(
+    "onHit: { [weak self, weak itemNode] in",
+    "onHit: { [weak self, weak targetView] in",
+    1,
+).replace(
+    "if let itemNode, let targetView = itemNode.targetReactionView(value: .stars),",
+    "if let targetView,",
+    1,
+).replace(
+    "standaloneReactionAnimation?.view.removeFromSuperview()",
+    "standaloneReactionAnimation?.view.removeFromSuperview()\n                        localAnchor?.removeFromSuperview()",
+    1,
+)
+if "let localAnchor: UIView?" not in flight_body or "localAnchor?.removeFromSuperview()" not in flight_body:
+    raise RuntimeError(f"{reaction_controller}: could not adapt the native animation target")
+
+flight_helper = (
+    "    private func animatePostStarsFlight(message: EngineMessage, transitionOut: ChatSendStarsScreen.TransitionOut, isBecomingTop: Bool, onDevice: Bool = false) {\n"
+    + flight_body + "\n    }\n\n"
+)
+reaction_source = (
+    before_flight + "                self.animatePostStarsFlight(message: message, transitionOut: transitionOut, isBecomingTop: isBecomingTop)\n"
+    + send_marker + after_flight
+)
+reaction_source = reaction_source.replace("    func openMessageSendStarsScreen(message: EngineMessage) {", flight_helper + "    func openMessageSendStarsScreen(message: EngineMessage) {", 1)
+reaction_controller.write_text(reaction_source, encoding="utf-8", newline="\n")
 
 patch("Components/Stars/StarsBalanceOverlayComponent/Sources/StarsBalanceOverlayComponent.swift", [
     ("    private let action: () -> Void\n", "    private let action: () -> Void\n    private let onDeviceStars: Int64?\n"),
@@ -213,7 +283,9 @@ patch("Components/Chat/ChatSendStarsScreen/Sources/ChatSendStarsScreen.swift", [
                             return
                         }
                         if let apply = component.initialData.glassgramApply {
-                            if apply(Int64(self.amount.realValue)) {
+                            guard let badge = self.badge.view as? BadgeComponent.View else { return }
+                            let transitionOut = ChatSendStarsScreen.TransitionOut(sourceView: badge.badgeIcon)
+                            if apply(Int64(self.amount.realValue), transitionOut) {
                                 self.environment?.controller()?.dismiss()
                             }
                             return
@@ -265,7 +337,7 @@ patch("Components/Chat/ChatSendStarsScreen/Sources/ChatSendStarsScreen.swift", [
         fileprivate let glassgramBalance: Int64?
         fileprivate let glassgramTotal: Int64?
         fileprivate let glassgramTopUp: (() -> Void)?
-        fileprivate let glassgramApply: ((Int64) -> Bool)?
+        fileprivate let glassgramApply: ((Int64, TransitionOut) -> Bool)?
         fileprivate let glassgramOpenOnDevice: (() -> Void)?
 
         fileprivate init(
@@ -274,7 +346,7 @@ patch("Components/Chat/ChatSendStarsScreen/Sources/ChatSendStarsScreen.swift", [
             glassgramBalance: Int64? = nil,
             glassgramTotal: Int64? = nil,
             glassgramTopUp: (() -> Void)? = nil,
-            glassgramApply: ((Int64) -> Bool)? = nil,
+            glassgramApply: ((Int64, TransitionOut) -> Bool)? = nil,
             glassgramOpenOnDevice: (() -> Void)? = nil
         ) {
             self.subjectInitialData = subjectInitialData
@@ -288,7 +360,7 @@ patch("Components/Chat/ChatSendStarsScreen/Sources/ChatSendStarsScreen.swift", [
     ),
     (
         "    public static func initialData(context: AccountContext,",
-        """    public static func glassgramPostData(id: EngineMessage.Id, sender: EnginePeer, recipient: EnginePeer, balance: Int64, total: Int64, topUp: @escaping () -> Void, apply: @escaping (Int64) -> Bool) -> InitialData {
+        """    public static func glassgramPostData(id: EngineMessage.Id, sender: EnginePeer, recipient: EnginePeer, balance: Int64, total: Int64, topUp: @escaping () -> Void, apply: @escaping (Int64, TransitionOut) -> Bool) -> InitialData {
         let maxAmount = 10_000
         let previewBase = min(Int(clamping: total), Int.max - maxAmount)
         let previewPeer = TopPeer(randomIndex: -1, peer: sender, isMy: true, count: previewBase)
@@ -322,92 +394,5 @@ patch("Components/Chat/ChatSendStarsScreen/Sources/ChatSendStarsScreen.swift", [
     (
         "                balance: balance\n            )\n        }\n    }\n    \n    public static func initialDataLiveStreamMessage",
         "                balance: balance, glassgramOpenOnDevice: glassgramOpenOnDevice\n            )\n        }\n    }\n    \n    public static func initialDataLiveStreamMessage",
-    ),
-])
-
-patch("Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift", [
-    (
-        "    // The last element reports unsupported content,",
-        """    if !hideAllAdditionalInfo, GlassgramPostStarsContentNode.total(accountId: item.context.account.peerId, messageId: firstMessage.id) > 0 {
-        let footer: (Message, AnyClass, ChatMessageEntryAttributes, BubbleItemAttributes) = (
-            firstMessage, GlassgramPostStarsContentNode.self, ChatMessageEntryAttributes(),
-            BubbleItemAttributes(isAttachment: true, neighborType: .footer, neighborSpacing: .default)
-        )
-        let index = result.last?.1 == ChatMessageCommentFooterContentNode.self ? result.count - 1 : result.count
-        result.insert(footer, at: index)
-    }
-
-    // The last element reports unsupported content,""",
-    ),
-    (
-        "private enum ContentNodeOperation {",
-        """private final class GlassgramPostStarsContentNode: ChatMessageBubbleContentNode {
-    private struct WalletPostTotals: Decodable {
-        let postTotals: [String: Int64]?
-    }
-
-    static func total(accountId: PeerId, messageId: MessageId) -> Int64 {
-        guard messageId.peerId.namespace == Namespaces.Peer.CloudChannel, messageId.namespace == Namespaces.Message.Cloud,
-              let data = UserDefaults.standard.data(forKey: "glassgram.demoStars.wallet.\\(accountId.toInt64())"),
-              let wallet = try? JSONDecoder().decode(WalletPostTotals.self, from: data) else {
-            return 0
-        }
-        return wallet.postTotals?["\\(messageId.peerId.toInt64()):\\(messageId.namespace):\\(messageId.id)"] ?? 0
-    }
-
-    private let background = ASDisplayNode()
-    private let label = TextNode()
-
-    required init() {
-        super.init()
-        self.addSubnode(self.background)
-        self.addSubnode(self.label)
-        self.background.isUserInteractionEnabled = false
-        self.background.cornerRadius = 11.0
-        self.background.borderWidth = 1.0
-        self.label.isUserInteractionEnabled = false
-        self.label.isAccessibilityElement = true
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func asyncLayoutContent() -> (ChatMessageBubbleContentItem, ChatMessageItemLayoutConstants, ChatMessageBubblePreparePosition, Bool?, CGSize, CGFloat) -> (ChatMessageBubbleContentProperties, CGSize?, CGFloat, (CGSize, ChatMessageBubbleContentPosition) -> (CGFloat, (CGFloat) -> (CGSize, (ListViewItemUpdateAnimation, Bool, ListViewItemApply?) -> Void))) {
-        let makeLabelLayout = TextNode.asyncLayout(self.label)
-        return { [weak self] item, constants, _, _, _, _ in
-            let count = Self.total(accountId: item.context.account.peerId, messageId: item.message.id)
-            let formatted = NumberFormatter.localizedString(from: NSNumber(value: count), number: .decimal)
-            let isDark = item.presentationData.theme.theme.overallDarkAppearance
-            let color = isDark ? UIColor(rgb: 0xFFD787) : UIColor(rgb: 0x805000)
-            let caption = NSAttributedString(string: "★ \\(formatted) · На устройстве", attributes: [
-                .font: Font.semibold(13.0),
-                .foregroundColor: color
-            ])
-            let properties = ChatMessageBubbleContentProperties(hidesSimpleAuthorHeader: false, headerSpacing: 0.0, hidesBackground: .never, forceFullCorners: false, forceAlignment: .none)
-            let insets = constants.text.bubbleInsets
-            let padding: CGFloat = 7.0
-            let horizontal = insets.left + insets.right + padding * 2.0
-            return (properties, nil, CGFloat.greatestFiniteMagnitude, { available, _ in
-                let (layout, _) = makeLabelLayout(TextNodeLayoutArguments(attributedString: caption, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(1.0, available.width - horizontal), height: 24.0), alignment: .natural, cutout: nil, insets: .zero))
-                return (layout.size.width + horizontal, { width in
-                    let (layout, apply) = makeLabelLayout(TextNodeLayoutArguments(attributedString: caption, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(1.0, width - horizontal), height: 24.0), alignment: .natural, cutout: nil, insets: .zero))
-                    return (CGSize(width: width, height: 28.0), { _, _, _ in
-                        guard let self else { return }
-                        self.item = item
-                        self.background.frame = CGRect(x: insets.left, y: 3.0, width: layout.size.width + padding * 2.0, height: 22.0)
-                        self.background.borderColor = color.withAlphaComponent(0.35).cgColor
-                        self.background.backgroundColor = color.withAlphaComponent(0.10)
-                        let label = apply()
-                        label.frame = CGRect(origin: CGPoint(x: insets.left + padding, y: floor((28.0 - layout.size.height) * 0.5)), size: layout.size)
-                        label.accessibilityLabel = caption.string
-                    })
-                })
-            })
-        }
-    }
-}
-
-private enum ContentNodeOperation {""",
     ),
 ])

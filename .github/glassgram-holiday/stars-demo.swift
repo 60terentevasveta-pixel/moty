@@ -40,6 +40,7 @@ private struct GlassgramDemoStarsEntry: Codable {
 private struct GlassgramDemoStarsWallet: Codable {
     var balance: Int64 = 0
     var entries: [GlassgramDemoStarsEntry] = []
+    var postTotals: [String: Int64]?
 
     mutating func record(_ entry: GlassgramDemoStarsEntry) -> Bool {
         guard entry.amount > 0 else { return false }
@@ -64,7 +65,7 @@ public final class GlassgramDemoStarsController: UITableViewController {
     private var wallet = GlassgramDemoStarsWallet()
 
     public init(accountId: Int64, startWithPurchase: Bool = false) {
-        let key = "glassgram.demoStars.wallet." + String(accountId)
+        let key = Self.walletKey(accountId: accountId)
         self.storageKey = key
         self.visibilityKey = key + ".visible"
         self.startWithPurchase = startWithPurchase
@@ -73,8 +74,39 @@ public final class GlassgramDemoStarsController: UITableViewController {
 
     public required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    private static func walletKey(accountId: Int64) -> String {
+        return "glassgram.demoStars.wallet." + String(accountId)
+    }
+
+    private static func loadWallet(key: String) -> GlassgramDemoStarsWallet {
+        return UserDefaults.standard.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode(GlassgramDemoStarsWallet.self, from: $0) }
+            ?? GlassgramDemoStarsWallet()
+    }
+
+    public static func postState(accountId: Int64, postKey: String) -> (balance: Int64, total: Int64) {
+        let wallet = self.loadWallet(key: self.walletKey(accountId: accountId))
+        return (wallet.balance, wallet.postTotals?[postKey] ?? 0)
+    }
+
+    public static func supportPost(accountId: Int64, postKey: String, destination: String, amount: Int64) -> Bool {
+        let key = self.walletKey(accountId: accountId)
+        var wallet = self.loadWallet(key: key)
+        var totals = wallet.postTotals ?? [:]
+        let (total, overflow) = (totals[postKey] ?? 0).addingReportingOverflow(amount)
+        guard !overflow, wallet.record(GlassgramDemoStarsEntry(action: .donation, amount: amount, destination: destination, body: "", date: Date())) else {
+            return false
+        }
+        totals[postKey] = total
+        wallet.postTotals = totals
+        guard let data = try? JSONEncoder().encode(wallet) else { return false }
+        UserDefaults.standard.set(data, forKey: key)
+        NotificationCenter.default.post(name: Self.changed, object: nil)
+        return true
+    }
+
     static func displayedBalance(accountId: Int64) -> Int64? {
-        let key = "glassgram.demoStars.wallet." + String(accountId)
+        let key = self.walletKey(accountId: accountId)
         let defaults = UserDefaults.standard
         let enabled = defaults.object(forKey: key + ".visible") as? Bool ?? true
         guard enabled, let data = defaults.data(forKey: key) else { return nil }
@@ -108,9 +140,7 @@ public final class GlassgramDemoStarsController: UITableViewController {
     }
 
     private func reloadWallet() {
-        self.wallet = UserDefaults.standard.data(forKey: self.storageKey)
-            .flatMap { try? JSONDecoder().decode(GlassgramDemoStarsWallet.self, from: $0) }
-            ?? GlassgramDemoStarsWallet()
+        self.wallet = Self.loadWallet(key: self.storageKey)
     }
 
     private func formatted(_ amount: Int64) -> String {

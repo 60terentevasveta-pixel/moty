@@ -67,6 +67,7 @@ jobs:
         if: inputs.holiday_preview
         run: |
           python3 glassgram-overlay/.github/glassgram-holiday/patch.py telegram glassgram-overlay/.github/glassgram-holiday
+          python3 glassgram-overlay/.github/glassgram-holiday/stars-post-patch.py telegram
 
       - name: Патч Major и online в видимом заголовке чата
         working-directory: telegram

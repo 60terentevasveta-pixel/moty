@@ -297,12 +297,6 @@ for name in ("GlassgramRocketMandarinBear.tgs", "GlassgramRocketGingerbreadBear.
 
 gift_options = checkout / "submodules/TelegramUI/Components/Gifts/GiftOptionsScreen"
 shutil.copyfile(assets / "rocket-gift-appearance.swift", gift_options / "Sources/GlassgramRocketGiftAppearance.swift")
-source = gift_options / "BUILD"
-text = source.read_text(encoding="utf-8")
-if '"//submodules/Postbox",' not in text:
-    replace('        "//submodules/TelegramCore",\n', '        "//submodules/TelegramCore",\n        "//submodules/Postbox",\n')
-    source.write_text(text, encoding="utf-8", newline="\n")
-
 source = gift_options / "Sources/GiftOptionsScreen.swift"
 text = source.read_text(encoding="utf-8")
 replace(
@@ -319,7 +313,7 @@ replace(
                             let appearance = GlassgramRocketGiftAppearance.current
                             if self.rocketAppearance != appearance {
                                 self.rocketAppearance = appearance
-                                self.rocketArtwork = appearance.animationFile(in: component.context.account.postbox.mediaBox)
+                                self.rocketArtwork = appearance.animationFile(using: component.context.engine)
                             }
                             artworkOverride = self.rocketArtwork
                         }

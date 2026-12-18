@@ -1,6 +1,5 @@
 import Foundation
 import UIKit
-import Postbox
 import TelegramCore
 
 public enum GlassgramRocketGiftAppearance: String, CaseIterable {
@@ -36,7 +35,7 @@ public enum GlassgramRocketGiftAppearance: String, CaseIterable {
         presenter.present(picker, animated: true)
     }
 
-    func animationFile(in mediaBox: MediaBox) -> TelegramMediaFile? {
+    func animationFile(using engine: TelegramEngine) -> TelegramMediaFile? {
         let resourceName: String
         let id: Int64
         switch self {
@@ -57,9 +56,9 @@ public enum GlassgramRocketGiftAppearance: String, CaseIterable {
             return nil
         }
         let resource = LocalFileMediaResource(fileId: id)
-        mediaBox.storeResourceData(resource.id, data: data)
+        engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data, synchronous: true)
         return TelegramMediaFile(
-            fileId: MediaId(namespace: Namespaces.Media.LocalFile, id: id),
+            fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: id),
             partialReference: nil,
             resource: resource,
             previewRepresentations: [],

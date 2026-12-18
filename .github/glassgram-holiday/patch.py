@@ -4,6 +4,11 @@ import sys
 from pathlib import Path
 
 checkout, assets = map(Path, sys.argv[1:3])
+stars_sources = checkout / "submodules/TelegramUI/Components/Stars/StarsTransactionsScreen/Sources"
+(stars_sources / "GlassgramDemoStarsController.swift").write_text(
+    (assets / "stars-demo.swift").read_text(encoding="utf-8"),
+    encoding="utf-8", newline="\n"
+)
 (checkout / "submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GlassgramGiftDuelController.swift").write_text(
     (assets / "gift-duel.swift").read_text(encoding="utf-8"),
     encoding="utf-8", newline="\n"
@@ -15,6 +20,62 @@ def replace(before, after):
     if text.count(before) != 1:
         raise RuntimeError(f"{source}: expected exactly one occurrence of {before!r}")
     text = text.replace(before, after, 1)
+
+gift_bubble = source
+source = stars_sources / "StarsBalanceComponent.swift"
+text = source.read_text(encoding="utf-8")
+replace("    let count: StarsAmount\n", "    let count: StarsAmount\n    let glassgramVisualBalance: Bool\n")
+replace("        count: StarsAmount,\n", "        count: StarsAmount,\n        glassgramVisualBalance: Bool = false,\n")
+replace("        self.count = count\n", "        self.count = count\n        self.glassgramVisualBalance = glassgramVisualBalance\n")
+replace("        if lhs.count != rhs.count {", "        if lhs.count != rhs.count || lhs.glassgramVisualBalance != rhs.glassgramVisualBalance {")
+replace("                    subtitleText = component.strings.Stars_Intro_YourBalance", '                    subtitleText = component.glassgramVisualBalance ? "Визуальный баланс" : component.strings.Stars_Intro_YourBalance')
+source.write_text(text, encoding="utf-8", newline="\n")
+
+source = stars_sources / "StarsTransactionsScreen.swift"
+text = source.read_text(encoding="utf-8")
+replace("        private var previousBalance: StarsAmount?\n", """        private var previousBalance: StarsAmount?
+        private var glassgramObservesWallet = false
+
+        @objc private func glassgramWalletChanged() {
+            self.state?.updated(transition: .immediate)
+        }
+""")
+replace(
+    "            self.subscriptionsStateDisposable?.dispose()",
+    """            self.subscriptionsStateDisposable?.dispose()
+            NotificationCenter.default.removeObserver(self, name: GlassgramDemoStarsController.changed, object: nil)"""
+)
+replace(
+    "            var balanceUpdated = false",
+    """            let accountId = component.context.account.peerId.toInt64()
+            let demoBalance = component.starsContext.ton ? nil : GlassgramDemoStarsController.displayedBalance(accountId: accountId)
+            let displayBalance = demoBalance.map { StarsAmount(value: $0, nanos: 0) } ?? self.starsState?.balance ?? .zero
+            if !self.glassgramObservesWallet, !component.starsContext.ton {
+                self.glassgramObservesWallet = true
+                NotificationCenter.default.addObserver(self, selector: #selector(self.glassgramWalletChanged), name: GlassgramDemoStarsController.changed, object: nil)
+            }
+            var balanceUpdated = false"""
+)
+replace("string: environment.strings.Stars_Intro_Balance,", 'string: demoBalance == nil ? environment.strings.Stars_Intro_Balance : "Визуальный баланс",')
+replace("formatStarsAmountText(self.starsState?.balance ?? StarsAmount.zero, dateTimeFormat: environment.dateTimeFormat)", "formatStarsAmountText(displayBalance, dateTimeFormat: environment.dateTimeFormat)")
+replace("count: self.starsState?.balance ?? StarsAmount.zero,", "count: displayBalance,\n                            glassgramVisualBalance: demoBalance != nil,")
+replace("actionAvailable: (!premiumConfiguration.areStarsDisabled", "actionAvailable: demoBalance != nil || (!premiumConfiguration.areStarsDisabled")
+replace(
+    "                                if component.starsContext.ton {\n                                    component.withdraw()",
+    """                                if demoBalance != nil {
+                                    guard let controller = self.controller?() else { return }
+                                    let screen = GlassgramDemoStarsController(accountId: accountId, startWithPurchase: true)
+                                    let navigation = UINavigationController(rootViewController: screen)
+                                    controller.present(navigation, animated: true)
+                                } else if component.starsContext.ton {
+                                    component.withdraw()"""
+)
+replace("secondaryActionTitle: withdrawAvailable &&", "secondaryActionTitle: demoBalance == nil && withdrawAvailable &&")
+replace("additionalAction: (premiumConfiguration.starsGiftsPurchaseAvailable", "additionalAction: (demoBalance == nil && premiumConfiguration.starsGiftsPurchaseAvailable")
+source.write_text(text, encoding="utf-8", newline="\n")
+
+source = gift_bubble
+text = source.read_text(encoding="utf-8")
 
 replace(
     "public class ChatMessageGiftBubbleContentNode: ChatMessageBubbleContentNode {\n",

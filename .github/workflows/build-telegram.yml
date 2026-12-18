@@ -474,6 +474,7 @@ jobs:
           set -eo pipefail
           python3 - <<'PY'
           import base64
+          from pathlib import Path
           panel = base64.b64decode(
               'aW1wb3J0IFVJS2l0CgpzdHJ1Y3QgR2xhc3NncmFtU2NlbmFyaW9NZXNzYWdlOiBDb2RhYmxlIHsKICAgIHZhciB0ZXh0OiBTdHJp'
               'bmcKICAgIHZhciBmcm9tTWU6IEJvb2wKICAgIHZhciBkZWxheTogRG91YmxlCiAgICB2YXIgaW1hZ2VEYXRhOiBEYXRhPyA9IG5p'
@@ -1027,10 +1028,12 @@ jobs:
               private let onlineKey = "glassgram.global.online"
               var streakDaysKey: String?
               var streakDuckSettings: ((UIViewController) -> Void)?
+              var openDemoStars: (() -> Void)?
               var streakRecordingKey: String? { self.streakDaysKey.map { String($0.dropLast(".days".count)) + ".recording" } }
               private let figureResultKey = "glassgram.craft.figureResult"
               private var hasCraftSettings: Bool { return __GLASSGRAM_CRAFT_ENABLED__ }
               private var receiptSnowRow: Int { self.streakDaysKey == nil ? 7 : 10 }
+              private var demoStarsRow: Int { self.hasCraftSettings ? self.receiptSnowRow + 2 : 2 }
               override func viewDidLoad() {
                   super.viewDidLoad()
                   title = "Настройки Glassgram"
@@ -1038,7 +1041,9 @@ jobs:
                   tableView.tableFooterView = UIView()
               }
               override func numberOfSections(in tableView: UITableView) -> Int { 1 }
-              override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { self.hasCraftSettings ? self.receiptSnowRow + 2 : 2 }
+              override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+                  return self.demoStarsRow + (self.openDemoStars == nil ? 0 : 1)
+              }
               override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
                   if self.streakDaysKey != nil {
                       return "Видимость огонька и утки действует во всех личных чатах. Число дней, режим записи и оформление утки сохраняются для этого чата."
@@ -1049,6 +1054,12 @@ jobs:
                   let cell = tableView.dequeueReusableCell(withIdentifier: "headerSetting", for: indexPath)
                   cell.accessoryView = nil
                   cell.accessoryType = .none
+                  if self.openDemoStars != nil && indexPath.row == self.demoStarsRow {
+                      cell.textLabel?.text = "Демо-звёзды"
+                      cell.accessoryType = .disclosureIndicator
+                      cell.selectionStyle = .default
+                      return cell
+                  }
                   if self.hasCraftSettings && indexPath.row == self.receiptSnowRow + 1 {
                       let toggle = UISwitch()
                       toggle.isOn = UserDefaults.standard.object(forKey: "glassgram.gift.winterModels") as? Bool ?? true
@@ -1132,6 +1143,11 @@ jobs:
                   return cell
               }
               override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+                  if indexPath.row == self.demoStarsRow, let openDemoStars = self.openDemoStars {
+                      tableView.deselectRow(at: indexPath, animated: true)
+                      openDemoStars()
+                      return
+                  }
                   if indexPath.row == 9, let key = self.streakRecordingKey {
                       tableView.deselectRow(at: indexPath, animated: true)
                       self.chooseStreakRecording(key: key)
@@ -1269,9 +1285,19 @@ jobs:
                   let screen = GlassgramHeaderSettingsController(style: .insetGrouped)
                   screen.streakDaysKey = self.streakDaysKey
                   screen.streakDuckSettings = self.streakDuckSettings
+                  __GLASSGRAM_DEMO_STARS_ACTION__
                   navigationController?.pushViewController(screen, animated: true)
               }
           '''
+          demo_stars_action = '''
+                  screen.openDemoStars = { [weak screen, accountId = self.context.account.peerId.toInt64()] in
+                      screen?.navigationController?.pushViewController(GlassgramDemoStarsController(accountId: accountId), animated: true)
+                  }'''
+          demo_stars_enabled = Path("submodules/TelegramUI/Components/Stars/StarsTransactionsScreen/Sources/GlassgramDemoStarsController.swift").is_file()
+          if demo_stars_enabled:
+              open_method = open_method.replace("__GLASSGRAM_DEMO_STARS_ACTION__", demo_stars_action.strip())
+          else:
+              open_method = open_method.replace("        __GLASSGRAM_DEMO_STARS_ACTION__\n", "")
           assert panel.count(close_method) == 1, 'Не найдена точка вставки настроек'
           panel = panel.replace(close_method, open_method, 1)
           nft_scenario_old = '                    self.glassgramInsertScenarioMessage(message.text, fromMe: false)'
@@ -1642,6 +1668,8 @@ jobs:
               assert panel.count(before) == 1, before
               panel = panel.replace(before, after, 1)
           scenario_panel_replace("import UIKit\n", "import UIKit\nimport AccountContext\nimport TelegramCore\nimport TextFormat\nimport EmojiTextAttachmentView\nimport SwiftSignalKit\n")
+          if demo_stars_enabled:
+              scenario_panel_replace("import UIKit\n", "import UIKit\nimport StarsTransactionsScreen\n")
           scenario_panel_replace(
               "    init(onPlay: @escaping (GlassgramScenario) -> Void) {\n",
               "    private let context: AccountContext\n\n    init(context: AccountContext, onPlay: @escaping (GlassgramScenario) -> Void) {\n        self.context = context\n"

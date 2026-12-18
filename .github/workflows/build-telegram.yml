@@ -67,7 +67,6 @@ jobs:
         if: inputs.holiday_preview
         run: |
           python3 glassgram-overlay/.github/glassgram-holiday/patch.py telegram glassgram-overlay/.github/glassgram-holiday
-          python3 glassgram-overlay/.github/glassgram-holiday/stars-post-patch.py telegram
 
       - name: Патч Major и online в видимом заголовке чата
         working-directory: telegram
@@ -1030,11 +1029,13 @@ jobs:
               var streakDaysKey: String?
               var streakDuckSettings: ((UIViewController) -> Void)?
               var openDemoStars: (() -> Void)?
+              var openRocketGiftPicker: ((UIViewController) -> Void)?
               var streakRecordingKey: String? { self.streakDaysKey.map { String($0.dropLast(".days".count)) + ".recording" } }
               private let figureResultKey = "glassgram.craft.figureResult"
               private var hasCraftSettings: Bool { return __GLASSGRAM_CRAFT_ENABLED__ }
               private var receiptSnowRow: Int { self.streakDaysKey == nil ? 7 : 10 }
               private var demoStarsRow: Int { self.hasCraftSettings ? self.receiptSnowRow + 2 : 2 }
+              private var rocketGiftRow: Int { self.demoStarsRow + (self.openDemoStars == nil ? 0 : 1) }
               override func viewDidLoad() {
                   super.viewDidLoad()
                   title = "Настройки Glassgram"
@@ -1043,7 +1044,7 @@ jobs:
               }
               override func numberOfSections(in tableView: UITableView) -> Int { 1 }
               override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-                  return self.demoStarsRow + (self.openDemoStars == nil ? 0 : 1)
+                  return self.rocketGiftRow + (self.openRocketGiftPicker == nil ? 0 : 1)
               }
               override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
                   if self.streakDaysKey != nil {
@@ -1055,6 +1056,12 @@ jobs:
                   let cell = tableView.dequeueReusableCell(withIdentifier: "headerSetting", for: indexPath)
                   cell.accessoryView = nil
                   cell.accessoryType = .none
+                  if self.openRocketGiftPicker != nil && indexPath.row == self.rocketGiftRow {
+                      cell.textLabel?.text = "Вместо ракеты"
+                      cell.accessoryType = .disclosureIndicator
+                      cell.selectionStyle = .default
+                      return cell
+                  }
                   if self.openDemoStars != nil && indexPath.row == self.demoStarsRow {
                       cell.textLabel?.text = "Демо-звёзды"
                       cell.accessoryType = .disclosureIndicator
@@ -1144,6 +1151,11 @@ jobs:
                   return cell
               }
               override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+                  if indexPath.row == self.rocketGiftRow, let openRocketGiftPicker = self.openRocketGiftPicker {
+                      tableView.deselectRow(at: indexPath, animated: true)
+                      openRocketGiftPicker(self)
+                      return
+                  }
                   if indexPath.row == self.demoStarsRow, let openDemoStars = self.openDemoStars {
                       tableView.deselectRow(at: indexPath, animated: true)
                       openDemoStars()
@@ -1287,6 +1299,7 @@ jobs:
                   screen.streakDaysKey = self.streakDaysKey
                   screen.streakDuckSettings = self.streakDuckSettings
                   __GLASSGRAM_DEMO_STARS_ACTION__
+                  __GLASSGRAM_ROCKET_GIFT_ACTION__
                   navigationController?.pushViewController(screen, animated: true)
               }
           '''
@@ -1299,6 +1312,11 @@ jobs:
               open_method = open_method.replace("__GLASSGRAM_DEMO_STARS_ACTION__", demo_stars_action.strip())
           else:
               open_method = open_method.replace("        __GLASSGRAM_DEMO_STARS_ACTION__\n", "")
+          rocket_gift_enabled = Path("submodules/TelegramUI/Components/Gifts/GiftOptionsScreen/Sources/GlassgramRocketGiftAppearance.swift").is_file()
+          if rocket_gift_enabled:
+              open_method = open_method.replace("__GLASSGRAM_ROCKET_GIFT_ACTION__", "screen.openRocketGiftPicker = { GlassgramRocketGiftAppearance.presentPicker(from: $0) }")
+          else:
+              open_method = open_method.replace("        __GLASSGRAM_ROCKET_GIFT_ACTION__\n", "")
           assert panel.count(close_method) == 1, 'Не найдена точка вставки настроек'
           panel = panel.replace(close_method, open_method, 1)
           nft_scenario_old = '                    self.glassgramInsertScenarioMessage(message.text, fromMe: false)'
@@ -1671,6 +1689,8 @@ jobs:
           scenario_panel_replace("import UIKit\n", "import UIKit\nimport AccountContext\nimport TelegramCore\nimport TextFormat\nimport EmojiTextAttachmentView\nimport SwiftSignalKit\n")
           if demo_stars_enabled:
               scenario_panel_replace("import UIKit\n", "import UIKit\nimport StarsTransactionsScreen\n")
+          if rocket_gift_enabled:
+              scenario_panel_replace("import UIKit\n", "import UIKit\nimport GiftOptionsScreen\n")
           scenario_panel_replace(
               "    init(onPlay: @escaping (GlassgramScenario) -> Void) {\n",
               "    private let context: AccountContext\n\n    init(context: AccountContext, onPlay: @escaping (GlassgramScenario) -> Void) {\n        self.context = context\n"

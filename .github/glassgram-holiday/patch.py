@@ -292,6 +292,71 @@ for index in range(1, 12):
 for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), *assets.glob("GlassgramDuckSticker*.tgs"), assets / "GlassgramDressedUp.tgs", assets / "GlassgramCandleDurov.tgs", assets / "GlassgramRedo.tgs", assets / "GlassgramDurovPepes.tgs", assets / "GlassgramPepePattern.tgs", assets / "GlassgramEye.tgs", assets / "GlassgramGrinch.tgs", assets / "GlassgramChristmasBox.tgs", assets / "GlassgramShampoLove.tgs", assets / "GlassgramBocal.tgs", assets / "GlassgramSantaHat.tgs", assets / "GlassgramRedoFlight.tgs", assets / "GlassgramWinterBear.tgs"]:
     shutil.copyfile(asset, resources / asset.name)
 
+for name in ("GlassgramRocketMandarinBear.tgs", "GlassgramRocketGingerbreadBear.tgs"):
+    shutil.copyfile(assets / name, resources / name)
+
+gift_options = checkout / "submodules/TelegramUI/Components/Gifts/GiftOptionsScreen"
+shutil.copyfile(assets / "rocket-gift-appearance.swift", gift_options / "Sources/GlassgramRocketGiftAppearance.swift")
+source = gift_options / "BUILD"
+text = source.read_text(encoding="utf-8")
+if '"//submodules/Postbox",' not in text:
+    replace('        "//submodules/TelegramCore",\n', '        "//submodules/TelegramCore",\n        "//submodules/Postbox",\n')
+    source.write_text(text, encoding="utf-8", newline="\n")
+
+source = gift_options / "Sources/GiftOptionsScreen.swift"
+text = source.read_text(encoding="utf-8")
+replace(
+    "        private var starsItems: [AnyHashable: ComponentView<Empty>] = [:]\n",
+    """        private var starsItems: [AnyHashable: ComponentView<Empty>] = [:]
+        private var rocketAppearance: GlassgramRocketGiftAppearance = .original
+        private var rocketArtwork: TelegramMediaFile?
+"""
+)
+replace(
+    "                        let subject: GiftItemComponent.Subject\n",
+    """                        var artworkOverride: TelegramMediaFile?
+                        if case let .generic(standardGift) = gift, standardGift.id == GlassgramRocketGiftAppearance.rocketId {
+                            let appearance = GlassgramRocketGiftAppearance.current
+                            if self.rocketAppearance != appearance {
+                                self.rocketAppearance = appearance
+                                self.rocketArtwork = appearance.animationFile(in: component.context.account.postbox.mediaBox)
+                            }
+                            artworkOverride = self.rocketArtwork
+                        }
+                        let subject: GiftItemComponent.Subject
+"""
+)
+replace(
+    "                                            subject: subject,\n",
+    "                                            subject: subject,\n                                            artworkOverride: artworkOverride,\n"
+)
+source.write_text(text, encoding="utf-8", newline="\n")
+
+source = checkout / "submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift"
+text = source.read_text(encoding="utf-8")
+replace("    let subject: GiftItemComponent.Subject\n", "    let subject: GiftItemComponent.Subject\n    let artworkOverride: TelegramMediaFile?\n")
+replace("        subject: GiftItemComponent.Subject,\n", "        subject: GiftItemComponent.Subject,\n        artworkOverride: TelegramMediaFile? = nil,\n")
+replace("        self.subject = subject\n", "        self.subject = subject\n        self.artworkOverride = artworkOverride\n")
+replace("        if lhs.subject != rhs.subject {\n", "        if lhs.subject != rhs.subject || lhs.artworkOverride?.fileId != rhs.artworkOverride?.fileId {\n")
+replace(
+    """            case let .starGift(gift, _):
+                animationFile = gift.file
+                emoji = ChatTextInputTextCustomEmojiAttribute(
+                    interactivelySelectedFromPackId: nil,
+                    fileId: gift.file.fileId.id,
+                    file: gift.file
+""",
+    """            case let .starGift(gift, _):
+                let artwork = component.artworkOverride ?? gift.file
+                animationFile = artwork
+                emoji = ChatTextInputTextCustomEmojiAttribute(
+                    interactivelySelectedFromPackId: nil,
+                    fileId: artwork.fileId.id,
+                    file: artwork
+"""
+)
+source.write_text(text, encoding="utf-8", newline="\n")
+
 source = checkout / "submodules/TelegramUI/Sources/ChatControllerNode.swift"
 text = source.read_text(encoding="utf-8")
 catalog = [

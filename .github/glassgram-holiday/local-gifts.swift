@@ -11,7 +11,7 @@
         ), in: .window(.root))
     }
 
-    private func glassgramPreviewPremiumGift(arguments: [Substring]) {
+    private func glassgramPreviewPremiumGift(arguments: [Substring], fromMe: Bool = true) {
         guard let term = arguments.first, let months = Int32(term), [3, 6, 12].contains(months) else {
             self.glassgramShowLocalGiftHelp("Выбери срок: /premium 3, /premium 6 или /premium 12.")
             return
@@ -32,8 +32,8 @@
         let message = StoreMessage(
             peerId: peerId, namespace: Namespaces.Message.Local, customStableId: nil, globallyUniqueId: nil,
             groupingKey: nil, threadId: self.chatLocation.threadId, timestamp: Int32(Date().timeIntervalSince1970),
-            flags: [], tags: [], globalTags: [], localTags: [], forwardInfo: nil,
-            authorId: accountId, text: "", attributes: [], media: [action]
+            flags: fromMe ? [] : [.Incoming], tags: [], globalTags: [], localTags: [], forwardInfo: nil,
+            authorId: fromMe ? accountId : peerId, text: "", attributes: [], media: [action]
         )
         let _ = self.context.account.postbox.transaction { transaction -> Void in
             let _ = transaction.addMessages([message], location: .Random)

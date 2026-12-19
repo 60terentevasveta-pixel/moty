@@ -1379,8 +1379,15 @@ jobs:
           if holiday_gifts_enabled:
               typing_schedule = typing_schedule.replace(
                   'text.split(whereSeparator: { $0.isWhitespace }).first?.lowercased() != "/nft"',
-                  'text.split(whereSeparator: { $0.isWhitespace }).first?.lowercased() != "/nft", text.split(whereSeparator: { $0.isWhitespace }).first?.lowercased() != "/gifts"'
+                  'text.split(whereSeparator: { $0.isWhitespace }).first?.lowercased() != "/nft", text.split(whereSeparator: { $0.isWhitespace }).first?.lowercased() != "/gifts", text.split(whereSeparator: { $0.isWhitespace }).first?.lowercased() != "/premium"'
               )
+              typing_schedule += """
+                          let premiumWords = text.split(maxSplits: 2, whereSeparator: { $0.isWhitespace })
+                          if message.imageData == nil, premiumWords.first?.lowercased() == "/premium" {
+                              self.glassgramPreviewPremiumGift(arguments: Array(premiumWords.dropFirst()), fromMe: message.fromMe)
+                              playMessage(index + 1)
+                              return
+                          }"""
           assert methods.count(typing_start) == 1
           methods = methods.replace(typing_start, typing_schedule, 1)
           pause_anchor = "            self.glassgramPlaybackWork = nil\n        }\n    }\n\n    private func glassgramStopScenario()"

@@ -12,7 +12,8 @@
     }
 
     private func glassgramPreviewPremiumGift(arguments: [Substring], fromMe: Bool = true) {
-        guard let term = arguments.first, let months = Int32(term), [3, 6, 12].contains(months) else {
+        let prices: [Int32: Int64] = [3: 1_000, 6: 1_500, 12: 2_500]
+        guard let term = arguments.first, let months = Int32(term), let price = prices[months] else {
             self.glassgramShowLocalGiftHelp("Выбери срок: /premium 3, /premium 6 или /premium 12.")
             return
         }
@@ -23,10 +24,11 @@
         }
 
         let comment = arguments.dropFirst().first.map { String($0) } ?? ""
-        let previewLabel = "Предпросмотр подарка Premium"
+        let formattedPrice = NumberFormatter.localizedString(from: NSNumber(value: price), number: .decimal)
+        let previewLabel = "Предпросмотр подарка Premium · \(formattedPrice) ⭐"
         let caption = self.glassgramScenarioEmojiText(comment.isEmpty ? previewLabel : previewLabel + "\n" + comment)
         let action = TelegramMediaAction(action: .giftPremium(
-            currency: "XTR", amount: 0, days: months * 30, cryptoCurrency: nil, cryptoAmount: nil,
+            currency: "XTR", amount: price, days: months * 30, cryptoCurrency: nil, cryptoAmount: nil,
             text: caption.text, entities: caption.entities
         ))
         let message = StoreMessage(

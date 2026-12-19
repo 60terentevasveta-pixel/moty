@@ -7,14 +7,14 @@ public enum GlassgramVideoCircleAppearance: String, CaseIterable {
     case square
     case animated
 
-    static let changed = Notification.Name("GlassgramVideoCircleAppearanceChanged")
+    public static let changed = Notification.Name("GlassgramVideoCircleAppearanceChanged")
     private static let key = "glassgram.videoCircle.appearance"
 
-    static var current: Self {
+    public static var current: Self {
         return UserDefaults.standard.string(forKey: self.key).flatMap(Self.init(rawValue:)) ?? .circle
     }
 
-    private var title: String {
+    public var title: String {
         switch self {
         case .circle: return "Круг"
         case .heart: return "Сердце"
@@ -24,12 +24,17 @@ public enum GlassgramVideoCircleAppearance: String, CaseIterable {
         }
     }
 
+    public func select() {
+        guard Self.current != self else { return }
+        UserDefaults.standard.set(self.rawValue, forKey: Self.key)
+        NotificationCenter.default.post(name: Self.changed, object: nil)
+    }
+
     public static func presentPicker(from presenter: UIViewController) {
         let picker = UIAlertController(title: "Форма видеокружка", message: "Выбрано: \(self.current.title)", preferredStyle: .alert)
         for appearance in Self.allCases {
             picker.addAction(UIAlertAction(title: appearance.title, style: .default, handler: { _ in
-                UserDefaults.standard.set(appearance.rawValue, forKey: Self.key)
-                NotificationCenter.default.post(name: Self.changed, object: nil)
+                appearance.select()
             }))
         }
         picker.addAction(UIAlertAction(title: "Отмена", style: .cancel))
@@ -37,7 +42,7 @@ public enum GlassgramVideoCircleAppearance: String, CaseIterable {
     }
 
     private static let sampleCount = 64
-    private static let circlePoints = Self.polar { _ in 0.48 }
+    private static let circlePoints = Self.polar { _ in 0.5 }
     private static let squarePoints = Self.polar { angle in
         let x = cos(angle)
         let y = sin(angle)
@@ -103,7 +108,7 @@ public enum GlassgramVideoCircleAppearance: String, CaseIterable {
         return CGPoint(x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction)
     }
 
-    func outline(elapsed: Double) -> [CGPoint] {
+    public func outline(elapsed: Double = 0.0) -> [CGPoint] {
         switch self {
         case .circle: return Self.circlePoints
         case .heart: return Self.heartPoints
@@ -119,5 +124,12 @@ public enum GlassgramVideoCircleAppearance: String, CaseIterable {
                 Self.mix(pair.0, pair.1, fraction: blend)
             }
         }
+    }
+
+    public static func path(for outline: [CGPoint], in bounds: CGRect) -> CGPath {
+        let path = CGMutablePath()
+        path.addLines(between: outline.map { CGPoint(x: bounds.minX + $0.x * bounds.width, y: bounds.minY + $0.y * bounds.height) })
+        path.closeSubpath()
+        return path
     }
 }

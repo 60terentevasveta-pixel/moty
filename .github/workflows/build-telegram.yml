@@ -1332,7 +1332,7 @@ jobs:
               open_method = open_method.replace("__GLASSGRAM_ROCKET_GIFT_ACTION__", "screen.openRocketGiftPicker = { GlassgramRocketGiftAppearance.presentPicker(from: $0) }")
           else:
               open_method = open_method.replace("        __GLASSGRAM_ROCKET_GIFT_ACTION__\n", "")
-          video_circle_enabled = Path("submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/GlassgramVideoCircleAppearance.swift").is_file()
+          video_circle_enabled = Path("submodules/Display/Source/GlassgramVideoCircleAppearance.swift").is_file()
           if video_circle_enabled:
               open_method = open_method.replace("__GLASSGRAM_VIDEO_CIRCLE_ACTION__", "screen.openVideoCirclePicker = { GlassgramVideoCircleAppearance.presentPicker(from: $0) }")
           else:
@@ -1712,7 +1712,7 @@ jobs:
           if rocket_gift_enabled:
               scenario_panel_replace("import UIKit\n", "import UIKit\nimport GiftOptionsScreen\n")
           if video_circle_enabled:
-              scenario_panel_replace("import UIKit\n", "import UIKit\nimport ChatMessageInteractiveInstantVideoNode\n")
+              scenario_panel_replace("import UIKit\n", "import UIKit\nimport Display\n")
           scenario_panel_replace(
               "    init(onPlay: @escaping (GlassgramScenario) -> Void) {\n",
               "    private let context: AccountContext\n\n    init(context: AccountContext, onPlay: @escaping (GlassgramScenario) -> Void) {\n        self.context = context\n"

@@ -42,7 +42,7 @@ patch(decoration, [
 ])
 
 interactive = components / "ChatMessageInteractiveInstantVideoNode/Sources"
-shutil.copyfile(assets / "video-circle-appearance.swift", interactive / "GlassgramVideoCircleAppearance.swift")
+shutil.copyfile(assets / "video-circle-appearance.swift", checkout / "submodules/Display/Source/GlassgramVideoCircleAppearance.swift")
 patch(interactive / "ChatMessageInteractiveInstantVideoNode.swift", [
     (
         "    private var videoNode: UniversalVideoNode?\n",
@@ -70,7 +70,7 @@ patch(interactive / "ChatMessageInteractiveInstantVideoNode.swift", [
         "    override public func didLoad() {\n        super.didLoad()\n",
         """    override public func didLoad() {
         super.didLoad()
-        NotificationCenter.default.addObserver(self, selector: #selector(self.updateGlassgramVideoShape), name: GlassgramVideoCircleAppearance.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.glassgramVideoAppearanceChanged), name: GlassgramVideoCircleAppearance.changed, object: nil)
 """,
     ),
     (
@@ -91,7 +91,12 @@ patch(interactive / "ChatMessageInteractiveInstantVideoNode.swift", [
     ),
     (
         "    @objc private func tapLongTapOrDoubleTapGesture(_ recognizer: TapLongTapOrDoubleTapGestureRecognizer) {",
-        """    @objc private func updateGlassgramVideoShape() {
+        """    @objc private func glassgramVideoAppearanceChanged() {
+        self.updateGlassgramVideoShape()
+        self.requestUpdateLayout(false)
+    }
+
+    private func updateGlassgramVideoShape() {
         guard let item = self.item, let videoNode = self.videoNode,
               let decoration = videoNode.decoration as? ChatBubbleInstantVideoDecoration else {
             self.glassgramShapeAnimator?.isPaused = true
@@ -145,10 +150,7 @@ patch(interactive / "ChatMessageInteractiveInstantVideoNode.swift", [
         }
         guard videoNode.bounds.width > 0.0, videoNode.bounds.height > 0.0 else { return }
         let outline = self.glassgramShapeAppearance.outline(elapsed: self.glassgramShapeElapsed)
-        let size = videoNode.bounds.size
-        let path = CGMutablePath()
-        path.addLines(between: outline.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) })
-        path.closeSubpath()
+        let path = GlassgramVideoCircleAppearance.path(for: outline, in: CGRect(origin: .zero, size: videoNode.bounds.size))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if videoNode.layer.mask !== self.glassgramVideoMask {
@@ -167,8 +169,164 @@ patch(interactive / "ChatMessageInteractiveInstantVideoNode.swift", [
     @objc private func tapLongTapOrDoubleTapGesture(_ recognizer: TapLongTapOrDoubleTapGestureRecognizer) {""",
     ),
     (
-        "        }\n    }\n    \n    @objc private func updateGlassgramVideoShape() {",
-        "        }\n        self.updateGlassgramVideoShape()\n    }\n\n    @objc private func updateGlassgramVideoShape() {",
+        "        }\n    }\n    \n    @objc private func glassgramVideoAppearanceChanged() {",
+        "        }\n        self.updateGlassgramVideoShape()\n    }\n\n    @objc private func glassgramVideoAppearanceChanged() {",
+    ),
+])
+
+bubble = components / "ChatMessageInstantVideoBubbleContentNode/Sources/ChatMessageInstantVideoBubbleContentNode.swift"
+patch(bubble, [
+    (
+        "            let contentProperties = ChatMessageBubbleContentProperties(hidesSimpleAuthorHeader: false, headerSpacing: 0.0, hidesBackground: .never,",
+        """            let showsCustomShape = !isExpanded && !isViewOnceMessage && !item.message.containsSecretMedia && GlassgramVideoCircleAppearance.current != .circle
+            let contentProperties = ChatMessageBubbleContentProperties(hidesSimpleAuthorHeader: false, headerSpacing: 0.0, hidesBackground: showsCustomShape ? .always : .never,""",
+    ),
+])
+
+camera = checkout / "submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources"
+shutil.copyfile(assets / "video-circle-picker.swift", camera / "GlassgramVideoCirclePicker.swift")
+patch(camera / "VideoMessageCameraScreen.swift", [
+    (
+        "        private var progressView: RecordingProgressView\n",
+        """        private var progressView: RecordingProgressView
+        private let glassgramShapeMask = CAShapeLayer()
+        private let glassgramShapePicker = GlassgramVideoCirclePicker(selection: .current)
+        private var glassgramShapeAnimator: ConstantDisplayLinkAnimator?
+        private var glassgramShapeEpoch = CACurrentMediaTime()
+""",
+    ),
+    (
+        "            self.previewContainerContentView.addSubview(self.loadingView)\n",
+        """            self.previewContainerContentView.addSubview(self.loadingView)
+            self.previewContainerContentView.layer.mask = self.glassgramShapeMask
+            self.view.addSubview(self.glassgramShapePicker)
+            self.glassgramShapePicker.changed = { [weak self] appearance in
+                guard let self, !self.cameraState.isViewOnceEnabled, appearance != .current else { return }
+                appearance.select()
+                self.glassgramShapeEpoch = CACurrentMediaTime()
+                self.glassgramShapePicker.updateSelection(appearance)
+                self.updateGlassgramCameraShape(animated: true)
+            }
+            for direction: UISwipeGestureRecognizer.Direction in [.left, .right] {
+                let swipe = UISwipeGestureRecognizer(target: self, action: #selector(self.swipeGlassgramCameraShape(_:)))
+                swipe.direction = direction
+                self.previewContainerView.addGestureRecognizer(swipe)
+            }
+""",
+    ),
+    (
+        "        func animateOut(completion: @escaping () -> Void) {\n",
+        """        func animateOut(completion: @escaping () -> Void) {
+            self.glassgramShapeAnimator?.isPaused = true
+            self.glassgramShapePicker.isHidden = true
+""",
+    ),
+    (
+        "        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {\n            let result = super.hitTest(point, with: event)",
+        """        @objc private func swipeGlassgramCameraShape(_ recognizer: UISwipeGestureRecognizer) {
+            guard !self.glassgramShapePicker.isHidden else { return }
+            self.glassgramShapePicker.step(by: recognizer.direction == .left ? 1 : -1)
+        }
+
+        private func updateGlassgramCameraShape(animated: Bool) {
+            let bounds = self.previewContainerContentView.bounds
+            guard bounds.width > 0.0, bounds.height > 0.0 else { return }
+            let appearance: GlassgramVideoCircleAppearance = self.cameraState.isViewOnceEnabled ? .circle : .current
+            let morph = appearance == .animated && !UIAccessibility.isReduceMotionEnabled
+            if morph, self.glassgramShapeAnimator == nil {
+                self.glassgramShapeAnimator = ConstantDisplayLinkAnimator(update: { [weak self] in
+                    self?.applyGlassgramCameraShape(appearance: .animated, animated: false)
+                })
+            }
+            self.glassgramShapeAnimator?.isPaused = !morph
+            self.applyGlassgramCameraShape(appearance: appearance, animated: animated && !UIAccessibility.isReduceMotionEnabled)
+        }
+
+        private func applyGlassgramCameraShape(appearance: GlassgramVideoCircleAppearance, animated: Bool) {
+            let bounds = self.previewContainerContentView.bounds
+            guard bounds.width > 0.0, bounds.height > 0.0 else { return }
+            let elapsed = UIAccessibility.isReduceMotionEnabled ? 0.0 : CACurrentMediaTime() - self.glassgramShapeEpoch
+            let outline = appearance.outline(elapsed: elapsed)
+            let previous = self.glassgramShapeMask.presentation()?.path ?? self.glassgramShapeMask.path
+            let path = GlassgramVideoCircleAppearance.path(for: outline, in: CGRect(origin: .zero, size: bounds.size))
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.glassgramShapeMask.frame = bounds
+            self.glassgramShapeMask.path = path
+            self.progressView.updateGlassgramOutline(appearance == .circle ? nil : outline)
+            CATransaction.commit()
+            if animated, let previous {
+                let transition = CABasicAnimation(keyPath: "path")
+                transition.fromValue = previous
+                transition.toValue = path
+                transition.duration = 0.32
+                transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                self.glassgramShapeMask.add(transition, forKey: "glassgramShape")
+            }
+        }
+
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            let pickerPoint = self.view.convert(point, to: self.glassgramShapePicker)
+            if let pickerControl = self.glassgramShapePicker.hitTest(pickerPoint, with: event) {
+                return pickerControl
+            }
+            let result = super.hitTest(point, with: event)""",
+    ),
+    (
+        "            transition.setCornerRadius(layer: self.previewContainerContentView.layer, cornerRadius: previewFrame.width / 2.0)",
+        """            let pickerSize = GlassgramVideoCirclePicker.size
+            let availableBelowPreview = backgroundFrame.height - previewFrame.maxY
+            let abovePreview = max(layout.statusBarHeight ?? 0.0, previewFrame.minY - pickerSize.height - 8.0)
+            let pickerY = availableBelowPreview > 115.0 ? previewFrame.maxY + 12.0 : abovePreview
+            let pickerFrame = CGRect(x: previewFrame.midX - pickerSize.width / 2.0, y: pickerY, width: pickerSize.width, height: pickerSize.height)
+            self.glassgramShapePicker.frame = self.containerView.convert(pickerFrame, to: self.view)
+            self.glassgramShapePicker.isHidden = self.cameraState.isViewOnceEnabled
+            let appearance = GlassgramVideoCircleAppearance.current
+            if self.glassgramShapePicker.selection != appearance {
+                self.glassgramShapePicker.updateSelection(appearance)
+            }""",
+    ),
+    (
+        "            self.progressView.value = CGFloat(self.cameraState.duration / 60.0)\n",
+        "            self.progressView.value = CGFloat(self.cameraState.duration / 60.0)\n            self.updateGlassgramCameraShape(animated: false)\n",
+    ),
+])
+
+patch(camera / "RecordingProgressView.swift", [
+    (
+        "    let shapeLayer = SimpleShapeLayer()\n",
+        """    let shapeLayer = SimpleShapeLayer()
+    private var glassgramOutline: [CGPoint]?
+
+    func updateGlassgramOutline(_ outline: [CGPoint]?) {
+        guard outline != self.glassgramOutline else { return }
+        self.glassgramOutline = outline
+        self.updateShapePath()
+    }
+
+    private func updateShapePath() {
+        self.shapeLayer.transform = self.glassgramOutline == nil ? CATransform3DMakeRotation(-.pi / 2.0, 0.0, 0.0, 1.0) : CATransform3DIdentity
+        self.shapeLayer.frame = self.bounds
+        if let outline = self.glassgramOutline {
+            let track = outline[(outline.count * 13 / 32)...(outline.count * 19 / 32)].reversed()
+            let path = CGMutablePath()
+            path.addLines(between: track.map { CGPoint(x: $0.x * self.bounds.width, y: $0.y * self.bounds.height - 7.0) })
+            self.shapeLayer.path = path
+        } else {
+            self.shapeLayer.path = CGPath(ellipseIn: self.bounds.insetBy(dx: self.shapeLayer.lineWidth, dy: self.shapeLayer.lineWidth), transform: nil)
+        }
+    }
+""",
+    ),
+    (
+        """        if self.shapeLayer.frame != self.bounds {
+            self.shapeLayer.frame = self.bounds
+
+            self.shapeLayer.path = CGPath(ellipseIn: self.bounds.insetBy(dx: self.shapeLayer.lineWidth, dy: self.shapeLayer.lineWidth), transform: nil)
+        }""",
+        """        if self.shapeLayer.frame != self.bounds {
+            self.updateShapePath()
+        }""",
     ),
 ])
 

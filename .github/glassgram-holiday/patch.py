@@ -100,6 +100,12 @@ replace(
     "                var animationFile: TelegramMediaFile?\n                var glassgramHolidayModel: String? = nil\n                var glassgramLocalGift = false\n"
 )
 replace(
+    "                        case let .giftPremium(_, _, daysValue, _, _, giftText, giftEntities):\n",
+    """                        case let .giftPremium(_, _, daysValue, _, _, giftText, giftEntities):
+                            glassgramLocalGift = item.message.id.namespace == Namespaces.Message.Local
+"""
+)
+replace(
     """                                let isChannelGift = item.message.id.peerId.namespace == Namespaces.Peer.CloudChannel || channelPeerId != nil
                                 if isSelfGift {
 """,
@@ -414,6 +420,12 @@ replace(send_accepted, send_accepted + """
 text += "\n" + (assets / "streak-duck.swift").read_text(encoding="utf-8")
 start = text.index(send)
 intercept = """        let localGiftWords = textInputPanelNode.inputTextState.inputText.string.split(maxSplits: 2, whereSeparator: { $0.isWhitespace })
+        if localGiftWords.first?.lowercased() == "/premium" {
+            textInputPanelNode.text = ""
+            self.glassgramPreviewPremiumGift(arguments: Array(localGiftWords.dropFirst()))
+            completion()
+            return
+        }
         if localGiftWords.first?.lowercased() == "/gifts" {
             textInputPanelNode.text = ""
             self.glassgramSendLocalGift(arguments: Array(localGiftWords.dropFirst()))

@@ -11,6 +11,35 @@
         ), in: .window(.root))
     }
 
+    private func glassgramPreviewPremiumGift(arguments: [Substring]) {
+        guard let term = arguments.first, let months = Int32(term), [3, 6, 12].contains(months) else {
+            self.glassgramShowLocalGiftHelp("Выбери срок: /premium 3, /premium 6 или /premium 12.")
+            return
+        }
+        let accountId = self.context.account.peerId
+        guard let peerId = self.chatLocation.peerId, peerId.namespace == Namespaces.Peer.CloudUser, peerId != accountId else {
+            self.glassgramShowLocalGiftHelp("Открой личный чат с получателем подарка.")
+            return
+        }
+
+        let comment = arguments.dropFirst().first.map { String($0) } ?? ""
+        let previewLabel = "Предпросмотр подарка Premium"
+        let caption = self.glassgramScenarioEmojiText(comment.isEmpty ? previewLabel : previewLabel + "\n" + comment)
+        let action = TelegramMediaAction(action: .giftPremium(
+            currency: "XTR", amount: 0, days: months * 30, cryptoCurrency: nil, cryptoAmount: nil,
+            text: caption.text, entities: caption.entities
+        ))
+        let message = StoreMessage(
+            peerId: peerId, namespace: Namespaces.Message.Local, customStableId: nil, globallyUniqueId: nil,
+            groupingKey: nil, threadId: self.chatLocation.threadId, timestamp: Int32(Date().timeIntervalSince1970),
+            flags: [], tags: [], globalTags: [], localTags: [], forwardInfo: nil,
+            authorId: accountId, text: "", attributes: [], media: [action]
+        )
+        let _ = self.context.account.postbox.transaction { transaction -> Void in
+            let _ = transaction.addMessages([message], location: .Random)
+        }.startStandalone()
+    }
+
     private func glassgramSendLocalGift(arguments: [Substring], showHelp: Bool = true) {
         let gifts: [(id: Int64, name: String, price: Int64)] = [
 __GIFT_LIST__

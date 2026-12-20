@@ -76,7 +76,10 @@ final class GlassgramProfileTreeHeaderV2: UIView {
         self.hasTree = enabled && !self.ornaments.isEmpty && !GlassgramProfileTree.isHidden(key: key)
         self.tree.isHidden = !self.hasTree
         self.hideButton.isHidden = !self.hasTree
-        if self.hasTree { self.tree.update(self.ornaments, context: context) }
+        if self.hasTree {
+            self.tree.setPalette(GlassgramProfileTree.Palette(status: peer.emojiStatus))
+            self.tree.update(self.ornaments, context: context)
+        }
         self.isHidden = !(enabled || self.canAddGifts)
         if self.isHidden { return 0 }
         return (enabled ? 119 : 0) + (self.hasTree ? 30 : 0) + (self.canAddGifts ? (enabled ? 32 : 26) : 0)

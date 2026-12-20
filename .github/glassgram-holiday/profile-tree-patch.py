@@ -1,9 +1,11 @@
 import base64
+import shutil
 import sys
 from pathlib import Path
 
 checkout, assets = map(Path, sys.argv[1:3])
 sources = checkout / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources"
+shutil.copyfile(assets / "GlassgramProfileTree.tgs", checkout / "Telegram/Telegram-iOS/Resources/GlassgramProfileTree.tgs")
 tree_source = (assets / "profile-tree.swift").read_text(encoding="utf-8")
 artwork = base64.b64encode((assets / "profile-tree.png").read_bytes()).decode("ascii")
 chunks = ',\n        '.join(f'"{artwork[index:index + 4096]}"' for index in range(0, len(artwork), 4096))
@@ -70,7 +72,7 @@ replace(
 
     @objc private func glassgramEditTree() {
         guard GlassgramProfileTree.isEnabled, let controller = self.controller, let peer = self.data?.peer else { return }
-        let editor = GlassgramProfileTreeEditor(context: self.context, peerId: peer.id, giftsContext: self.data?.profileGiftsContext)
+        let editor = GlassgramProfileTreeEditor(context: self.context, peerId: peer.id, giftsContext: self.data?.profileGiftsContext, status: peer.emojiStatus)
         editor.profileTreeTarget = { [weak self] in
             guard let self else { return nil }
             self.view.layoutIfNeeded()
@@ -221,6 +223,7 @@ replace(
             let x = max(stripLeft + 8.0, glassgramOriginalAvatarCenter.x - side * 0.54)
             let y = titleFrame.minY - max(0.0, contentOffset) - side - 5.0
             transition.updateFrame(view: tree, frame: CGRect(x: x, y: y, width: side, height: side))
+            tree.setPalette(GlassgramProfileTree.Palette(status: peer.emojiStatus))
             tree.update(self.glassgramTreeOrnaments, context: self.context)
             tree.followMusic(peerId: peer.id, context: self.context)
         } else {
@@ -342,7 +345,9 @@ text = source.read_text(encoding="utf-8")
 replace(
     '        "//submodules/AccountContext",',
     '''        "//submodules/AccountContext",
+        "//submodules/AnimatedStickerNode",
         "//submodules/AudioFeatureExtraction",
+        "//submodules/TelegramAnimatedStickerNode",
         "//submodules/TelegramUI/Components/PeerInfo/ProfileMusicAnalysis",''',
 )
 source.write_text(text, encoding="utf-8", newline="\n")

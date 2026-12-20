@@ -1,12 +1,14 @@
 import UIKit
 import AVFoundation
 import AccountContext
+import AnimatedStickerNode
 import AudioFeatureExtraction
 import EmojiTextAttachmentView
 import PeerMessagesMediaPlaylist
 import ProfileMusicAnalysis
 import SwiftSignalKit
 import TelegramCore
+import TelegramAnimatedStickerNode
 import TextFormat
 import UniversalMediaPlayer
 
@@ -15,6 +17,22 @@ enum GlassgramProfileTree {
     static let hideGiftButtonKey = "glassgram.profile.hideLocalGiftButton"
     static let changed = Notification.Name("GlassgramProfileTreeChanged")
     static var isEnabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
+
+    struct Palette {
+        let inner: UIColor
+        let outer: UIColor
+
+        init?(status: PeerEmojiStatus?) {
+            guard let status, case let .starGift(_, _, _, _, _, inner, outer, _, _) = status.content else { return nil }
+            self.inner = Self.color(inner)
+            self.outer = Self.color(outer)
+        }
+
+        private static func color(_ value: Int32) -> UIColor {
+            let rgb = UInt32(bitPattern: value)
+            return UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        }
+    }
 
     struct Ornament: Codable, Equatable {
         let id: String
@@ -138,8 +156,16 @@ final class GlassgramProfileTreeView: UIView {
         self.artwork.setMusicPulse(pulse)
     }
 
+    func setPalette(_ palette: GlassgramProfileTree.Palette?) {
+        self.artwork.setPalette(palette)
+    }
+
     override var isHidden: Bool {
-        didSet { self.music?.setVisible(self.window != nil && !self.isHidden) }
+        didSet {
+            guard oldValue != self.isHidden else { return }
+            self.music?.setVisible(self.window != nil && !self.isHidden)
+            self.artwork.setVisible(!self.isHidden)
+        }
     }
 
     private var treeBounds: CGRect {
@@ -306,8 +332,13 @@ private final class GlassgramTreeArtwork: UIView {
         (CGPoint(x: 0.89, y: 0.76), .systemYellow),
     ]
     private let imageView = UIImageView(image: GlassgramTreeArtwork.image)
+    private let sticker = DefaultAnimatedStickerNodeImpl()
+    private var hasStickerFrame = false
+    private var isTreeVisible = true
+    private var palette: GlassgramProfileTree.Palette?
     private let shadow = CALayer()
     private let ambient = CAGradientLayer()
+    private let starFlare = CAShapeLayer()
     private var lights: [CAGradientLayer] = []
     private var isFollowingMusic = false
 
@@ -320,10 +351,22 @@ private final class GlassgramTreeArtwork: UIView {
         self.ambient.type = .radial
         self.ambient.startPoint = CGPoint(x: 0.48, y: 0.46)
         self.ambient.endPoint = CGPoint(x: 1.0, y: 0.94)
-        self.ambient.colors = [UIColor(red: 0.30, green: 0.31, blue: 0.96, alpha: 0.40).cgColor, UIColor.clear.cgColor]
-        self.ambient.opacity = 0
+        self.setPalette(nil)
         self.layer.addSublayer(self.ambient)
         self.addSubview(self.imageView)
+        if Bundle.main.url(forResource: "GlassgramProfileTree", withExtension: "tgs") != nil {
+            self.sticker.isUserInteractionEnabled = false
+            self.addSubview(self.sticker.view)
+            self.sticker.started = { [weak self] in
+                guard let self else { return }
+                self.hasStickerFrame = true
+                self.updateStickerVisibility()
+            }
+            self.sticker.setup(
+                source: AnimatedStickerNodeLocalFileSource(name: "GlassgramProfileTree"),
+                width: 512, height: 512, playbackMode: .loop, mode: .direct(cachePathPrefix: nil)
+            )
+        }
         for (_, color) in Self.bulbs {
             let light = CAGradientLayer()
             light.type = .radial
@@ -334,19 +377,58 @@ private final class GlassgramTreeArtwork: UIView {
             self.layer.addSublayer(light)
             self.lights.append(light)
         }
+        self.starFlare.fillColor = UIColor(red: 1.0, green: 0.98, blue: 0.82, alpha: 1.0).cgColor
+        self.starFlare.shadowColor = UIColor.systemYellow.cgColor
+        self.starFlare.shadowRadius = 11
+        self.starFlare.shadowOpacity = 1
+        self.starFlare.shadowOffset = .zero
+        self.starFlare.opacity = 0
+        self.layer.addSublayer(self.starFlare)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.updateMotionPreference), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     static func artFrame(in bounds: CGRect) -> CGRect {
         let height = bounds.height * 0.97
-        let width = height * (306.0 / 372.0)
+        let width = height * (341.0 / 443.0)
         return CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        self.updateStickerVisibility()
         self.updateTwinkle()
+    }
+
+    func setVisible(_ visible: Bool) {
+        self.isTreeVisible = visible
+        self.updateStickerVisibility()
+        self.updateTwinkle()
+    }
+
+    @objc private func updateMotionPreference() {
+        self.updateStickerVisibility()
+        self.updateTwinkle()
+    }
+
+    private func updateStickerVisibility() {
+        let animates = self.window != nil && self.isTreeVisible && !UIAccessibility.isReduceMotionEnabled
+        if self.sticker.visibility != animates { self.sticker.visibility = animates }
+        self.imageView.isHidden = self.hasStickerFrame && animates
+        self.sticker.view.isHidden = !self.imageView.isHidden
+    }
+
+    func setPalette(_ palette: GlassgramProfileTree.Palette?) {
+        if self.palette?.inner == palette?.inner && self.palette?.outer == palette?.outer && self.ambient.colors != nil { return }
+        self.palette = palette
+        let inner = palette?.inner ?? UIColor(red: 0.32, green: 0.39, blue: 1.0, alpha: 1)
+        let outer = palette?.outer ?? UIColor(red: 0.40, green: 0.28, blue: 0.96, alpha: 1)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.ambient.colors = [inner.withAlphaComponent(0.90).cgColor, outer.withAlphaComponent(0.53).cgColor, outer.withAlphaComponent(0).cgColor]
+        self.ambient.opacity = palette == nil ? 0 : 0.52
+        CATransaction.commit()
     }
 
     func setMusicPulse(_ pulse: ProfileMusicPulse?) {
@@ -354,15 +436,16 @@ private final class GlassgramTreeArtwork: UIView {
             self.isFollowingMusic = pulse != nil
             self.updateTwinkle()
         }
-        let beat = pulse.map { max(0.0, min(1.0, $0.beat)) } ?? 0
+        let beat = pulse.map { max(0.0, min(1.0, $0.beat * 1.42)) } ?? 0
         let bass = pulse.map { max(0.0, min(1.0, $0.bass)) } ?? 0
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        self.ambient.opacity = pulse == nil ? 0 : Float(0.42 + 0.48 * bass)
+        self.ambient.opacity = pulse == nil ? (self.palette == nil ? 0 : 0.52) : Float(min(1.0, 0.45 + 0.38 * bass + 0.52 * beat))
+        self.starFlare.opacity = Float(max(0.0, (beat - 0.24) / 0.76))
         if pulse != nil {
             for (index, light) in self.lights.enumerated() {
-                light.opacity = Float(index == 0 ? 0.12 + 0.88 * beat : 0.08 + 0.68 * beat + 0.21 * bass)
-                let scale = 1.0 + CGFloat(beat) * (index == 0 ? 0.36 : 0.24)
+                light.opacity = Float(min(1.0, index == 0 ? 0.16 + 1.2 * beat : 0.12 + 1.0 * beat + 0.27 * bass))
+                let scale = 1.0 + CGFloat(beat) * (index == 0 ? 0.62 : 0.43)
                 light.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
             }
         }
@@ -374,10 +457,10 @@ private final class GlassgramTreeArtwork: UIView {
             light.removeAnimation(forKey: "twinkle")
             light.setAffineTransform(.identity)
             light.opacity = 0.20
-            guard self.window != nil, !self.isFollowingMusic, !UIAccessibility.isReduceMotionEnabled else { continue }
+            guard self.window != nil, self.isTreeVisible, !self.isFollowingMusic, !UIAccessibility.isReduceMotionEnabled else { continue }
             let twinkle = CABasicAnimation(keyPath: "opacity")
             twinkle.fromValue = 0.08
-            twinkle.toValue = index == 0 ? 0.66 : 0.58
+            twinkle.toValue = index == 0 ? 0.92 : 0.75
             twinkle.duration = 0.58 + Double(index % 4) * 0.19
             twinkle.beginTime = light.convertTime(CACurrentMediaTime(), from: nil) + Double(index) * 0.10
             twinkle.autoreverses = true
@@ -391,6 +474,10 @@ private final class GlassgramTreeArtwork: UIView {
         super.layoutSubviews()
         let art = Self.artFrame(in: self.bounds)
         self.imageView.frame = art
+        let scale = art.height / 443.0
+        let canvas = CGRect(x: art.minX - 84.0 * scale, y: art.minY - 30.0 * scale, width: 512.0 * scale, height: 512.0 * scale)
+        self.sticker.frame = canvas
+        self.sticker.updateLayout(size: canvas.size)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         self.ambient.frame = self.bounds.insetBy(dx: -self.bounds.width * 0.26, dy: -self.bounds.height * 0.16)
@@ -399,10 +486,24 @@ private final class GlassgramTreeArtwork: UIView {
         self.shadow.cornerRadius = shadowHeight / 2
         for (index, light) in self.lights.enumerated() {
             let point = Self.bulbs[index].0
-            let side = art.width * (index == 0 ? 0.39 : 0.22)
+            let side = art.width * (index == 0 ? 0.48 : 0.28)
             light.bounds = CGRect(x: 0, y: 0, width: side, height: side)
             light.position = CGPoint(x: art.minX + point.x * art.width, y: art.minY + point.y * art.height)
         }
+        let star = self.lights[0].position
+        let ray = art.width * 0.19
+        let arm = ray * 0.16
+        let flare = UIBezierPath()
+        flare.move(to: CGPoint(x: star.x - ray, y: star.y))
+        flare.addLine(to: CGPoint(x: star.x - arm, y: star.y - arm))
+        flare.addLine(to: CGPoint(x: star.x, y: star.y - ray))
+        flare.addLine(to: CGPoint(x: star.x + arm, y: star.y - arm))
+        flare.addLine(to: CGPoint(x: star.x + ray, y: star.y))
+        flare.addLine(to: CGPoint(x: star.x + arm, y: star.y + arm))
+        flare.addLine(to: CGPoint(x: star.x, y: star.y + ray))
+        flare.addLine(to: CGPoint(x: star.x - arm, y: star.y + arm))
+        flare.close()
+        self.starFlare.path = flare.cgPath
         CATransaction.commit()
     }
 }
@@ -411,6 +512,7 @@ final class GlassgramProfileTreeEditor: UIViewController, UICollectionViewDataSo
     private let context: AccountContext
     private let peerId: EnginePeer.Id
     private let giftsContext: ProfileGiftsContext
+    private let palette: GlassgramProfileTree.Palette?
     private let storageKey: String
     private var ornaments: [GlassgramProfileTree.Ornament]
     private var choices: [GlassgramProfileTree.Ornament] = []
@@ -428,10 +530,11 @@ final class GlassgramProfileTreeEditor: UIViewController, UICollectionViewDataSo
     var profileTreeTarget: (() -> GlassgramProfileTreeView?)?
     private var isRussian: Bool { self.context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode.hasPrefix("ru") } }
 
-    init(context: AccountContext, peerId: EnginePeer.Id, giftsContext: ProfileGiftsContext?) {
+    init(context: AccountContext, peerId: EnginePeer.Id, giftsContext: ProfileGiftsContext?, status: PeerEmojiStatus?) {
         self.context = context
         self.peerId = peerId
         self.giftsContext = giftsContext ?? ProfileGiftsContext(account: context.account, peerId: peerId)
+        self.palette = GlassgramProfileTree.Palette(status: status)
         let key = GlassgramProfileTree.key(peerId, context: context)
         self.storageKey = key
         self.ornaments = GlassgramProfileTree.ornaments(key: key)
@@ -443,11 +546,16 @@ final class GlassgramProfileTreeEditor: UIViewController, UICollectionViewDataSo
     override func viewDidLoad() {
         super.viewDidLoad()
         self.view.backgroundColor = UIColor(red: 0.64, green: 0.37, blue: 0.19, alpha: 1.0)
-        self.wallpaper.colors = [
-            UIColor(red: 0.75, green: 0.49, blue: 0.30, alpha: 1).cgColor,
-            UIColor(red: 0.83, green: 0.55, blue: 0.32, alpha: 1).cgColor,
-            UIColor(red: 0.63, green: 0.36, blue: 0.16, alpha: 1).cgColor,
-        ]
+        if let palette = self.palette {
+            self.view.backgroundColor = palette.outer
+            self.wallpaper.colors = [palette.outer.cgColor, palette.inner.cgColor, palette.outer.cgColor]
+        } else {
+            self.wallpaper.colors = [
+                UIColor(red: 0.75, green: 0.49, blue: 0.30, alpha: 1).cgColor,
+                UIColor(red: 0.83, green: 0.55, blue: 0.32, alpha: 1).cgColor,
+                UIColor(red: 0.63, green: 0.36, blue: 0.16, alpha: 1).cgColor,
+            ]
+        }
         self.wallpaper.locations = [0, 0.52, 1]
         self.wallpaper.startPoint = CGPoint(x: 0.35, y: 0)
         self.wallpaper.endPoint = CGPoint(x: 0.64, y: 1)
@@ -471,6 +579,7 @@ final class GlassgramProfileTreeEditor: UIViewController, UICollectionViewDataSo
         self.doneButton.layer.cornerRadius = 22
         self.doneButton.addTarget(self, action: #selector(self.save), for: .touchUpInside)
         self.tree.addInteraction(UIDropInteraction(delegate: self))
+        self.tree.setPalette(self.palette)
         self.tree.update(self.ornaments, context: self.context)
         self.panel.backgroundColor = UIColor(white: 0.025, alpha: 1)
         self.panel.layer.cornerRadius = 27
@@ -607,6 +716,7 @@ final class GlassgramProfileTreeEditor: UIViewController, UICollectionViewDataSo
         let source = self.tree.sceneFrame(in: window)
         let movingTree = GlassgramProfileTreeView(frame: source)
         movingTree.isUserInteractionEnabled = false
+        movingTree.setPalette(self.palette)
         movingTree.update(self.ornaments, context: self.context)
         window.addSubview(movingTree)
         let destination = target.sceneFrame(in: window)

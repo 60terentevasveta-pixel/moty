@@ -14,7 +14,6 @@ for name in (
     "GlassgramProfileTree.swift",
     "GlassgramLocalGiftCollectionController.swift",
     "GlassgramStarsCatalogController.swift",
-    "GlassgramProfileMediaView.swift",
 ):
     shutil.copyfile(legacy / name, sources / name)
 shutil.copyfile(assets / "profile-tree-v2.swift", sources / "GlassgramProfileTreeHeaderV2.swift")
@@ -28,6 +27,14 @@ def patch(source, replacements):
         text = text.replace(before, after, 1)
     source.write_text(text, encoding="utf-8", newline="\n")
 
+patch(sources.parent / "BUILD", [
+    (
+        '        "//submodules/AudioFeatureExtraction",',
+        '''        "//submodules/AudioFeatureExtraction",
+        "//submodules/AnimatedStickerNode",
+        "//submodules/TelegramAnimatedStickerNode",''',
+    ),
+])
 
 patch(peer_info / "ProfileModel/Sources/ProfileHeaderLayout.swift", [
     (
@@ -139,14 +146,11 @@ patch(core / "ProfilePageCore.swift", [
     (
         "    let headerView: ProfileHeaderView",
         """    let headerView: ProfileHeaderView
-    let glassgramProfileMedia = GlassgramProfileMediaView(frame: .zero)
     let glassgramTreeHeader = GlassgramProfileTreeHeaderV2(frame: .zero)""",
     ),
     (
         "        self.pageScroller.contentView.addSubview(self.headerView)",
         """        self.pageScroller.contentView.addSubview(self.headerView)
-        self.glassgramProfileMedia.isHidden = true
-        self.headerView.insertSubview(self.glassgramProfileMedia, at: 0)
         self.headerView.addSubview(self.glassgramTreeHeader)""",
     ),
 ])
@@ -162,12 +166,6 @@ patch(core / "ProfilePageCore+Layout.swift", [
         "        self.updateMusicIsland(frame: layout.musicIslandFrame,",
         """        transition.setFrame(view: self.glassgramTreeHeader, frame: CGRect(x: 0.0, y: 0.0, width: availableSize.width, height: layout.contentBottom))
         self.glassgramTreeHeader.place(layout: layout, tint: colors.pillText, isRussian: strings.baseLanguageCode.hasPrefix("ru"), transition: transition)
-        let mediaKey = self.glassgramTreeHeader.onAddGifts == nil ? nil : page.headerPeer.map {
-            "glassgram.profileMedia." + GlassgramLocalStarGiftStore.collectionKey(peerId: $0.id, accountId: context.account.peerId)
-        }
-        let mediaBottom = layout.leadingCardFrames.first?.minY ?? layout.cardFrame?.minY ?? layout.contentBottom
-        transition.setFrame(view: self.glassgramProfileMedia, frame: CGRect(x: bandMinX, y: 0.0, width: bandWidth, height: mediaBottom))
-        self.glassgramProfileMedia.update(identifier: mediaKey, visible: !self.isEditing && !self.isSearching && !self.isPhotoExpanded && !snapshot.isMediaOnly)
         self.updateMusicIsland(frame: layout.musicIslandFrame,""",
     ),
 ])
@@ -182,10 +180,6 @@ patch(core / "ProfilePageCore+Pass.swift", [
             let alpha: CGFloat = (isSearching || self.isEditing || self.isSelecting) ? 0.0 : treeFade * photoFade
             writer.alpha(self.glassgramTreeHeader, alpha)
             writer.boundsOriginY(self.glassgramTreeHeader, carries ? 0.0 : input.scroll)
-        }
-        if !self.glassgramProfileMedia.isHidden {
-            let alpha: CGFloat = (isSearching || self.isEditing) ? 0.0 : max(0.0, 1.0 - expand)
-            writer.alpha(self.glassgramProfileMedia, alpha)
         }""",
     ),
 ])
@@ -211,7 +205,8 @@ patch(sources / "ProfileScreenComponent.swift", [
             treeHeader.onEdit = { [weak self, weak treeHeader] peerId in
                 guard let self, let controller = self.controller, let component = self.component else { return }
                 let context = component.data?.peer?.id == peerId ? component.data?.profileGiftsContext : nil
-                let editor = GlassgramProfileTreeEditor(context: component.context, peerId: peerId, giftsContext: context)
+                let peer = component.data?.savedMessagesPeer ?? component.data?.peer
+                let editor = GlassgramProfileTreeEditor(context: component.context, peerId: peerId, giftsContext: context, status: peer?.id == peerId ? peer?.emojiStatus : nil)
                 editor.profileTreeTarget = { [weak self, weak treeHeader] in
                     self?.layoutIfNeeded()
                     return treeHeader?.tree

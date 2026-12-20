@@ -68,6 +68,7 @@ jobs:
         run: |
           python3 glassgram-overlay/.github/glassgram-holiday/patch.py telegram glassgram-overlay/.github/glassgram-holiday
           python3 glassgram-overlay/.github/glassgram-holiday/video-circle-patch.py telegram glassgram-overlay/.github/glassgram-holiday
+          python3 glassgram-overlay/.github/glassgram-holiday/profile-tree-patch.py telegram glassgram-overlay/.github/glassgram-holiday
 
       - name: Патч Major и online в видимом заголовке чата
         working-directory: telegram
@@ -1039,6 +1040,8 @@ jobs:
               private var demoStarsRow: Int { self.hasCraftSettings ? self.receiptSnowRow + 2 : 2 }
               private var rocketGiftRow: Int { self.demoStarsRow + (self.openDemoStars == nil ? 0 : 1) }
               private var videoCircleRow: Int { self.rocketGiftRow + (self.openRocketGiftPicker == nil ? 0 : 1) }
+              private var treeSettingsRow: Int { self.videoCircleRow + (self.openVideoCirclePicker == nil ? 0 : 1) }
+              private var hasProfileTree: Bool { return __GLASSGRAM_PROFILE_TREE_ENABLED__ }
               override func viewDidLoad() {
                   super.viewDidLoad()
                   title = "Настройки Glassgram"
@@ -1047,7 +1050,7 @@ jobs:
               }
               override func numberOfSections(in tableView: UITableView) -> Int { 1 }
               override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-                  return self.videoCircleRow + (self.openVideoCirclePicker == nil ? 0 : 1)
+                  return self.treeSettingsRow + (self.hasProfileTree ? 2 : 0)
               }
               override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
                   if self.streakDaysKey != nil {
@@ -1059,6 +1062,18 @@ jobs:
                   let cell = tableView.dequeueReusableCell(withIdentifier: "headerSetting", for: indexPath)
                   cell.accessoryView = nil
                   cell.accessoryType = .none
+                  if self.hasProfileTree && indexPath.row >= self.treeSettingsRow {
+                      let isTree = indexPath.row == self.treeSettingsRow
+                      let toggle = UISwitch()
+                      toggle.tag = isTree ? 0 : 1
+                      let defaults = UserDefaults.standard
+                      toggle.isOn = isTree ? defaults.object(forKey: "glassgram.profileTree.enabled") as? Bool ?? true : defaults.bool(forKey: "glassgram.profile.hideLocalGiftButton")
+                      toggle.addTarget(self, action: #selector(self.profileTreeSettingChanged(_:)), for: .valueChanged)
+                      cell.textLabel?.text = isTree ? "Ёлки в профилях" : "Скрыть «Добавить подарки»"
+                      cell.accessoryView = toggle
+                      cell.selectionStyle = .none
+                      return cell
+                  }
                   if self.openVideoCirclePicker != nil && indexPath.row == self.videoCircleRow {
                       cell.textLabel?.text = "Форма видеокружка"
                       cell.accessoryType = .disclosureIndicator
@@ -1278,6 +1293,11 @@ jobs:
               @objc private func streakCelebrationToggled(_ sender: UISwitch) {
                   UserDefaults.standard.set(sender.isOn, forKey: "glassgram.streak.celebration")
               }
+              @objc private func profileTreeSettingChanged(_ sender: UISwitch) {
+                  let key = sender.tag == 0 ? "glassgram.profileTree.enabled" : "glassgram.profile.hideLocalGiftButton"
+                  UserDefaults.standard.set(sender.isOn, forKey: key)
+                  NotificationCenter.default.post(name: Notification.Name("GlassgramProfileTreeChanged"), object: nil)
+              }
               @objc private func receiptSnowToggled(_ sender: UISwitch) {
                   UserDefaults.standard.set(sender.isOn, forKey: "glassgram.gift.receiptSnow")
               }
@@ -1296,6 +1316,7 @@ jobs:
 
           '''
           settings_class = settings_class.replace("__GLASSGRAM_CRAFT_ENABLED__", "true" if "private func glassgramSendLocalGift(" in open("submodules/TelegramUI/Sources/ChatControllerNode.swift", encoding="utf-8").read() else "false")
+          settings_class = settings_class.replace("__GLASSGRAM_PROFILE_TREE_ENABLED__", "true" if Path("submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GlassgramProfileTree.swift").is_file() else "false")
           assert panel.count(settings_class_anchor) == 1, 'Не найден список сценариев Glassgram'
           panel = panel.replace(settings_class_anchor, settings_class + settings_class_anchor + "\n    var streakDaysKey: String?\n    var streakDuckSettings: ((UIViewController) -> Void)?", 1)
           add_button = '        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(addScenario))\n'

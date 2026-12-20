@@ -202,7 +202,11 @@ extension GlassgramLocalStarGiftStore {
     }
 
     public static func hasCustomUpgrade(_ gift: StarGift.Gift) -> Bool {
-        return self.isCustomHeart(gift) || self.isChristmasBox(gift) || self.isChampagne(gift) || self.isTelegramPin(gift)
+        return self.isCustomHeart(gift) || self.isChristmasBox(gift) || self.isChampagne(gift) || self.isTelegramPin(gift) || self.isIceCreamSundae(gift)
+    }
+
+    public static func isIceCreamSundae(_ gift: StarGift.Gift) -> Bool {
+        return gift.id == 5897607679345427347
     }
 
     public static func isCustomHeart(_ gift: StarGift.Gift) -> Bool {
@@ -236,8 +240,9 @@ extension GlassgramLocalStarGiftStore {
         let usedNumbers = Set(previousEdition.map { $0.number })
         let isHeart = self.isCustomHeart(gift)
         let isPin = self.isTelegramPin(gift)
-        let fixedNumber: Int32? = isHeart ? 1 : (self.isChampagne(gift) ? 2927 : nil)
-        let upperBound = fixedNumber != nil ? 500000 : max(1, gift.availability?.total ?? 10000)
+        let isSundae = self.isIceCreamSundae(gift)
+        let fixedNumber: Int32? = isSundae ? 1000 : (isHeart ? 1 : (self.isChampagne(gift) ? 2927 : nil))
+        let upperBound = isSundae ? 250_000 : (fixedNumber != nil ? 500_000 : max(1, gift.availability?.total ?? 10_000))
         if fixedNumber == nil, usedNumbers.filter({ (1...upperBound).contains($0) }).count >= Int(upperBound) {
             return nil
         }
@@ -250,6 +255,8 @@ extension GlassgramLocalStarGiftStore {
             title = "Heart"
         } else if isPin {
             title = "Telegram Pin"
+        } else if isSundae {
+            title = "Ice Cream Sundae"
         } else if let giftTitle = gift.title {
             title = giftTitle
         } else {
@@ -257,7 +264,10 @@ extension GlassgramLocalStarGiftStore {
         }
         var issued: Int32 = isHeart ? 1 : 0
         let slugPrefix: String
-        if isPin {
+        if isSundae {
+            issued = number
+            slugPrefix = "glassgram-upgrade-sundae-"
+        } else if isPin {
             let previousIssued = previousEdition.map { $0.availability.issued }.max() ?? 0
             issued = min(upperBound, max(number, previousIssued))
             slugPrefix = "glassgram-upgrade-pin-"

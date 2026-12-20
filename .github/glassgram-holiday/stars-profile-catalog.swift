@@ -55,6 +55,18 @@ final class GlassgramStarsCatalogController: UITableViewController {
 
     deinit { self.subscriptions.dispose() }
 
+    private func archivedIceCreamSundae() -> StarGift.Gift? {
+        guard let url = Bundle.main.url(forResource: "GlassgramIceCreamSundae", withExtension: "tgs"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        let file = GlassgramLocalStarGiftStore.heartMedia(account: self.context.account, data: data, name: url.lastPathComponent, ext: "tgs", id: -915376)
+        return StarGift.Gift(
+            id: GlassgramLocalStarGiftStore.iceCreamSundaeId, title: "Ice Cream Sundae", file: file, price: 150, convertStars: 128,
+            availability: .init(remains: 0, total: 250_000, resale: 0, minResaleStars: nil), soldOut: nil, flags: [],
+            upgradeStars: nil, releasedBy: nil, perUserLimit: nil, lockedUntilDate: nil, auctionSlug: nil,
+            auctionGiftsPerRound: nil, auctionStartDate: nil, upgradeVariantsCount: nil, background: nil
+        )
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         self.title = "Подарки за звёзды"
@@ -65,13 +77,20 @@ final class GlassgramStarsCatalogController: UITableViewController {
         empty.textAlignment = .center
         empty.numberOfLines = 0
         self.loadBears()
-        self.tableView.backgroundView = self.bears.isEmpty ? empty : nil
+        let archivedSundae = self.archivedIceCreamSundae()
+        if let archivedSundae {
+            self.gifts = [archivedSundae]
+        }
+        self.tableView.backgroundView = self.bears.isEmpty && self.gifts.isEmpty ? empty : nil
         self.subscriptions.add((self.context.engine.payments.cachedStarGifts()
         |> deliverOnMainQueue).start(next: { [weak self] gifts in
             guard let self, let gifts else { return }
             self.gifts = gifts.compactMap { item in
                 if case let .generic(gift) = item { return gift }
                 return nil
+            }
+            if let archivedSundae, !self.gifts.contains(where: GlassgramLocalStarGiftStore.isIceCreamSundae) {
+                self.gifts.insert(archivedSundae, at: 0)
             }
             empty.text = "В каталоге пока нет подарков"
             self.tableView.backgroundView = self.gifts.isEmpty && self.bears.isEmpty ? empty : nil
@@ -190,7 +209,7 @@ private final class GlassgramStarsCatalogCell: UITableViewCell {
     }
 
     func configure(_ gift: StarGift.Gift, context: AccountContext, added: Bool) {
-        self.textLabel?.text = gift.title ?? "\(gift.price) ⭐"
+        self.textLabel?.text = GlassgramLocalStarGiftStore.isIceCreamSundae(gift) ? "Ice Cream Sundae" : gift.title ?? "\(gift.price) ⭐"
         let status = gift.soldOut != nil || gift.availability?.remains == 0 ? " · Распродан" : ""
         self.detailTextLabel?.text = "\(gift.price) ⭐" + status
         self.accessoryType = added ? .checkmark : .none

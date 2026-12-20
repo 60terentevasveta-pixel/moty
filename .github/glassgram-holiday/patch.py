@@ -298,7 +298,7 @@ for index in range(1, 12):
 for asset in [*assets.glob("GlassgramHeart*"), *assets.glob("GlassgramBear*.tgs"), *assets.glob("GlassgramDuckSticker*.tgs"), assets / "GlassgramDressedUp.tgs", assets / "GlassgramCandleDurov.tgs", assets / "GlassgramRedo.tgs", assets / "GlassgramDurovPepes.tgs", assets / "GlassgramPepePattern.tgs", assets / "GlassgramEye.tgs", assets / "GlassgramGrinch.tgs", assets / "GlassgramChristmasBox.tgs", assets / "GlassgramShampoLove.tgs", assets / "GlassgramBocal.tgs", assets / "GlassgramSantaHat.tgs", assets / "GlassgramRedoFlight.tgs", assets / "GlassgramWinterBear.tgs"]:
     shutil.copyfile(asset, resources / asset.name)
 
-for name in ("GlassgramRocketMandarinBear.tgs", "GlassgramRocketGingerbreadBear.tgs", "GlassgramCosmicCream.tgs"):
+for name in ("GlassgramRocketMandarinBear.tgs", "GlassgramRocketGingerbreadBear.tgs", "GlassgramCosmicCream.tgs", "GlassgramIceCreamSundae.tgs"):
     shutil.copyfile(assets / name, resources / name)
 
 gift_options = checkout / "submodules/TelegramUI/Components/Gifts/GiftOptionsScreen"

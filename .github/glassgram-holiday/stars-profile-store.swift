@@ -205,8 +205,10 @@ extension GlassgramLocalStarGiftStore {
         return self.isCustomHeart(gift) || self.isChristmasBox(gift) || self.isChampagne(gift) || self.isTelegramPin(gift) || self.isIceCreamSundae(gift)
     }
 
+    public static let iceCreamSundaeId: Int64 = 5897607679345427347
+
     public static func isIceCreamSundae(_ gift: StarGift.Gift) -> Bool {
-        return gift.id == 5897607679345427347
+        return gift.id == self.iceCreamSundaeId
     }
 
     public static func isCustomHeart(_ gift: StarGift.Gift) -> Bool {

@@ -69,6 +69,7 @@ jobs:
           python3 glassgram-overlay/.github/glassgram-holiday/patch.py telegram glassgram-overlay/.github/glassgram-holiday
           python3 glassgram-overlay/.github/glassgram-holiday/video-circle-patch.py telegram glassgram-overlay/.github/glassgram-holiday
           python3 glassgram-overlay/.github/glassgram-holiday/profile-tree-patch.py telegram glassgram-overlay/.github/glassgram-holiday
+          python3 glassgram-overlay/.github/glassgram-holiday/profile-tree-v2-patch.py telegram glassgram-overlay/.github/glassgram-holiday
 
       - name: Патч Major и online в видимом заголовке чата
         working-directory: telegram

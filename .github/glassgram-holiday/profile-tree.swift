@@ -21,12 +21,13 @@ enum GlassgramProfileTree {
         let name: String
         let file: TelegramMediaFile
         let slot: Int
+        var color: Int32? = nil
     }
 
     static let branches: [CGPoint] = [
-        CGPoint(x: 0.49, y: 0.32), CGPoint(x: 0.37, y: 0.45), CGPoint(x: 0.61, y: 0.45),
-        CGPoint(x: 0.28, y: 0.63), CGPoint(x: 0.50, y: 0.60), CGPoint(x: 0.71, y: 0.63),
-        CGPoint(x: 0.38, y: 0.76), CGPoint(x: 0.61, y: 0.76)
+        CGPoint(x: 0.32, y: 0.42), CGPoint(x: 0.65, y: 0.42), CGPoint(x: 0.62, y: 0.69),
+        CGPoint(x: 0.24, y: 0.69), CGPoint(x: 0.49, y: 0.24), CGPoint(x: 0.76, y: 0.58),
+        CGPoint(x: 0.43, y: 0.78), CGPoint(x: 0.47, y: 0.55)
     ]
 
     static func key(_ peerId: EnginePeer.Id, context: AccountContext) -> String {
@@ -36,6 +37,14 @@ enum GlassgramProfileTree {
     static func ornaments(key: String) -> [Ornament] {
         guard let data = UserDefaults.standard.data(forKey: key) else { return [] }
         return (try? JSONDecoder().decode([Ornament].self, from: data)) ?? []
+    }
+
+    static func isHidden(key: String) -> Bool {
+        UserDefaults.standard.bool(forKey: key + ".hidden")
+    }
+
+    static func setHidden(_ hidden: Bool, key: String) {
+        UserDefaults.standard.set(hidden, forKey: key + ".hidden")
     }
 
     static func animation(_ file: TelegramMediaFile, context: AccountContext, size: CGSize) -> InlineStickerItemLayer {
@@ -55,6 +64,8 @@ final class GlassgramProfileTreeView: UIView {
     private var layers: [InlineStickerItemLayer] = []
     private var music: GlassgramTreeMusic?
     private var musicPeerId: EnginePeer.Id?
+    var musicPlaybackChanged: ((Bool) -> Void)?
+    private(set) var isMusicPlaying = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -72,7 +83,7 @@ final class GlassgramProfileTreeView: UIView {
         for (id, layer) in previousLayers where !ids.contains(id) { layer.removeFromSuperlayer() }
         self.layers = ornaments.map { ornament in
             if let layer = previousLayers[ornament.id] { return layer }
-            let layer = GlassgramProfileTree.animation(ornament.file, context: context, size: CGSize(width: 62.0, height: 62.0))
+            let layer = GlassgramProfileTree.animation(ornament.file, context: context, size: CGSize(width: 96.0, height: 96.0))
             self.layer.addSublayer(layer)
             layer.isVisibleForAnimations = self.window != nil
             return layer
@@ -98,6 +109,7 @@ final class GlassgramProfileTreeView: UIView {
         snap.keyTimes = [0, 0.60, 0.81, 1]
         snap.duration = 0.46
         layer.add(snap, forKey: "treeGiftSnap")
+        self.sparkle(at: layer.position)
     }
 
     override func didMoveToWindow() {
@@ -111,10 +123,19 @@ final class GlassgramProfileTreeView: UIView {
             self.music?.setVisible(false)
             self.musicPeerId = peerId
             self.music = GlassgramTreeMusic(context: context, peerId: peerId) { [weak self] pulse in
-                self?.artwork.setMusicPulse(pulse)
+                self?.updateMusicPulse(pulse)
             }
         }
         self.music?.setVisible(self.window != nil && !self.isHidden)
+    }
+
+    func updateMusicPulse(_ pulse: ProfileMusicPulse?) {
+        let isPlaying = pulse != nil
+        if self.isMusicPlaying != isPlaying {
+            self.isMusicPlaying = isPlaying
+            self.musicPlaybackChanged?(isPlaying)
+        }
+        self.artwork.setMusicPulse(pulse)
     }
 
     override var isHidden: Bool {
@@ -131,7 +152,7 @@ final class GlassgramProfileTreeView: UIView {
     }
 
     func closestBranch(to point: CGPoint, among slots: [Int]) -> Int? {
-        let bounds = self.treeBounds
+        let bounds = GlassgramTreeArtwork.artFrame(in: self.treeBounds)
         guard bounds.insetBy(dx: bounds.width * 0.13, dy: bounds.height * 0.12).contains(point) else { return nil }
         func distance(_ slot: Int) -> CGFloat {
             let branch = GlassgramProfileTree.branches[slot]
@@ -142,14 +163,34 @@ final class GlassgramProfileTreeView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let bounds = self.treeBounds
-        self.artwork.frame = bounds
-        let side = bounds.width * 0.18
+        self.artwork.frame = self.treeBounds
+        let bounds = GlassgramTreeArtwork.artFrame(in: self.treeBounds)
+        let side = bounds.width * 0.20
         for (ornament, layer) in zip(self.ornaments, self.layers) {
             guard GlassgramProfileTree.branches.indices.contains(ornament.slot) else { continue }
             let branch = GlassgramProfileTree.branches[ornament.slot]
             layer.frame = CGRect(x: bounds.minX + branch.x * bounds.width - side / 2.0, y: bounds.minY + branch.y * bounds.height - side / 2.0, width: side, height: side)
         }
+    }
+
+    private func sparkle(at center: CGPoint) {
+        let burst = CAEmitterLayer()
+        burst.emitterPosition = center
+        burst.emitterShape = .point
+        let sparkle = CAEmitterCell()
+        sparkle.contents = UIImage(systemName: "sparkle")?.withTintColor(.white, renderingMode: .alwaysOriginal).cgImage
+        sparkle.birthRate = 112
+        sparkle.lifetime = 0.38
+        sparkle.velocity = 48
+        sparkle.velocityRange = 24
+        sparkle.emissionRange = 2 * .pi
+        sparkle.scale = 0.42
+        sparkle.scaleSpeed = -0.5
+        sparkle.alphaSpeed = -2.6
+        burst.emitterCells = [sparkle]
+        self.layer.addSublayer(burst)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.075) { burst.birthRate = 0 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { burst.removeFromSuperlayer() }
     }
 }
 
@@ -244,27 +285,64 @@ private final class GlassgramTreeMusic: NSObject {
 }
 
 private final class GlassgramTreeArtwork: UIView {
-    private static let bulbs = [CGPoint(x: 39, y: 43), CGPoint(x: 48, y: 45), CGPoint(x: 58, y: 41), CGPoint(x: 65, y: 53), CGPoint(x: 55, y: 58), CGPoint(x: 42, y: 60), CGPoint(x: 30, y: 59), CGPoint(x: 25, y: 71), CGPoint(x: 40, y: 75), CGPoint(x: 58, y: 75), CGPoint(x: 74, y: 72)]
-    private static let colors: [UIColor] = [.systemYellow, .systemPink, .systemTeal]
-    private var lights: [CALayer] = []
+    private static let image: UIImage? = {
+        let chunks = [
+            "__GLASSGRAM_TREE_ARTWORK__"
+        ]
+        return Data(base64Encoded: chunks.joined()).flatMap { UIImage(data: $0) }
+    }()
+    private static let bulbs: [(CGPoint, UIColor)] = [
+        (CGPoint(x: 0.51, y: 0.074), .systemYellow),
+        (CGPoint(x: 0.53, y: 0.27), .systemYellow),
+        (CGPoint(x: 0.64, y: 0.29), .cyan),
+        (CGPoint(x: 0.30, y: 0.41), .systemPink),
+        (CGPoint(x: 0.35, y: 0.47), .systemGreen),
+        (CGPoint(x: 0.32, y: 0.60), .systemYellow),
+        (CGPoint(x: 0.56, y: 0.56), .systemYellow),
+        (CGPoint(x: 0.79, y: 0.51), .systemPink),
+        (CGPoint(x: 0.42, y: 0.75), .cyan),
+        (CGPoint(x: 0.54, y: 0.81), .systemPink),
+        (CGPoint(x: 0.71, y: 0.84), .systemGreen),
+        (CGPoint(x: 0.89, y: 0.76), .systemYellow),
+    ]
+    private let imageView = UIImageView(image: GlassgramTreeArtwork.image)
+    private let shadow = CALayer()
+    private let ambient = CAGradientLayer()
+    private var lights: [CAGradientLayer] = []
     private var isFollowingMusic = false
+
     override init(frame: CGRect = .zero) {
         super.init(frame: frame)
-        self.backgroundColor = .clear
-        self.contentMode = .redraw
         self.isUserInteractionEnabled = false
-        for index in 0...Self.bulbs.count {
-            let light = CALayer()
-            let color = index == 0 ? UIColor.systemYellow : Self.colors[(index - 1) % Self.colors.count]
-            light.backgroundColor = color.withAlphaComponent(0.55).cgColor
-            light.shadowColor = color.cgColor
-            light.shadowOpacity = 1.0
-            light.shadowOffset = .zero
+        self.backgroundColor = .clear
+        self.shadow.backgroundColor = UIColor.black.withAlphaComponent(0.27).cgColor
+        self.layer.addSublayer(self.shadow)
+        self.ambient.type = .radial
+        self.ambient.startPoint = CGPoint(x: 0.48, y: 0.46)
+        self.ambient.endPoint = CGPoint(x: 1.0, y: 0.94)
+        self.ambient.colors = [UIColor(red: 0.30, green: 0.31, blue: 0.96, alpha: 0.40).cgColor, UIColor.clear.cgColor]
+        self.ambient.opacity = 0
+        self.layer.addSublayer(self.ambient)
+        self.addSubview(self.imageView)
+        for (_, color) in Self.bulbs {
+            let light = CAGradientLayer()
+            light.type = .radial
+            light.startPoint = CGPoint(x: 0.5, y: 0.5)
+            light.endPoint = CGPoint(x: 1.0, y: 1.0)
+            light.colors = [UIColor.white.cgColor, color.withAlphaComponent(0.58).cgColor, color.withAlphaComponent(0).cgColor]
+            light.locations = [0, 0.23, 0.71]
             self.layer.addSublayer(light)
             self.lights.append(light)
         }
     }
+
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    static func artFrame(in bounds: CGRect) -> CGRect {
+        let height = bounds.height * 0.97
+        let width = height * (306.0 / 372.0)
+        return CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -276,13 +354,17 @@ private final class GlassgramTreeArtwork: UIView {
             self.isFollowingMusic = pulse != nil
             self.updateTwinkle()
         }
-        guard let pulse else { return }
+        let beat = pulse.map { max(0.0, min(1.0, $0.beat)) } ?? 0
+        let bass = pulse.map { max(0.0, min(1.0, $0.bass)) } ?? 0
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for (index, light) in self.lights.enumerated() {
-            let beat = max(0.0, min(1.0, pulse.beat))
-            let bass = max(0.0, min(1.0, pulse.bass))
-            light.opacity = Float(index == 0 ? 0.22 + 0.74 * beat : 0.18 + 0.62 * beat + 0.16 * bass)
+        self.ambient.opacity = pulse == nil ? 0 : Float(0.42 + 0.48 * bass)
+        if pulse != nil {
+            for (index, light) in self.lights.enumerated() {
+                light.opacity = Float(index == 0 ? 0.12 + 0.88 * beat : 0.08 + 0.68 * beat + 0.21 * bass)
+                let scale = 1.0 + CGFloat(beat) * (index == 0 ? 0.36 : 0.24)
+                light.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
+            }
         }
         CATransaction.commit()
     }
@@ -290,11 +372,12 @@ private final class GlassgramTreeArtwork: UIView {
     private func updateTwinkle() {
         for (index, light) in self.lights.enumerated() {
             light.removeAnimation(forKey: "twinkle")
-            light.opacity = 0.35
+            light.setAffineTransform(.identity)
+            light.opacity = 0.20
             guard self.window != nil, !self.isFollowingMusic, !UIAccessibility.isReduceMotionEnabled else { continue }
             let twinkle = CABasicAnimation(keyPath: "opacity")
-            twinkle.fromValue = 0.18
-            twinkle.toValue = index == 0 ? 0.91 : 0.78
+            twinkle.fromValue = 0.08
+            twinkle.toValue = index == 0 ? 0.66 : 0.58
             twinkle.duration = 0.58 + Double(index % 4) * 0.19
             twinkle.beginTime = light.convertTime(CACurrentMediaTime(), from: nil) + Double(index) * 0.10
             twinkle.autoreverses = true
@@ -306,66 +389,21 @@ private final class GlassgramTreeArtwork: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        let art = Self.artFrame(in: self.bounds)
+        self.imageView.frame = art
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        self.ambient.frame = self.bounds.insetBy(dx: -self.bounds.width * 0.26, dy: -self.bounds.height * 0.16)
+        let shadowHeight = art.height * 0.052
+        self.shadow.frame = CGRect(x: art.midX - art.width * 0.33, y: art.maxY - shadowHeight * 0.66, width: art.width * 0.66, height: shadowHeight)
+        self.shadow.cornerRadius = shadowHeight / 2
         for (index, light) in self.lights.enumerated() {
-            let point = index == 0 ? CGPoint(x: 50, y: 17) : Self.bulbs[index - 1]
-            let side = self.bounds.width * (index == 0 ? 0.10 : 0.026)
+            let point = Self.bulbs[index].0
+            let side = art.width * (index == 0 ? 0.39 : 0.22)
             light.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-            light.position = CGPoint(x: point.x * self.bounds.width / 100, y: point.y * self.bounds.height / 100)
-            light.cornerRadius = side / 2
-            light.shadowRadius = side
+            light.position = CGPoint(x: art.minX + point.x * art.width, y: art.minY + point.y * art.height)
         }
         CATransaction.commit()
-    }
-
-    override func draw(_ rect: CGRect) {
-        guard let context = UIGraphicsGetCurrentContext(), self.bounds.width > 0 else { return }
-        context.scaleBy(x: self.bounds.width / 100.0, y: self.bounds.height / 100.0)
-        UIColor.black.withAlphaComponent(0.18).setFill()
-        UIBezierPath(ovalIn: CGRect(x: 24, y: 87, width: 52, height: 7)).fill()
-        UIColor(red: 0.46, green: 0.24, blue: 0.15, alpha: 1).setFill()
-        UIBezierPath(roundedRect: CGRect(x: 45, y: 76, width: 10, height: 15), cornerRadius: 3).fill()
-        for (index, tier) in [(CGFloat(42), CGFloat(35)), (35, 29), (29, 23), (22, 16)].enumerated() {
-            let path = UIBezierPath()
-            let (top, halfWidth) = tier
-            path.move(to: CGPoint(x: 50, y: top))
-            path.addQuadCurve(to: CGPoint(x: 50 - halfWidth, y: top + 34), controlPoint: CGPoint(x: 30, y: top + 24))
-            path.addQuadCurve(to: CGPoint(x: 50, y: top + 40), controlPoint: CGPoint(x: 30, y: top + 43))
-            path.addQuadCurve(to: CGPoint(x: 50 + halfWidth, y: top + 34), controlPoint: CGPoint(x: 70, y: top + 43))
-            path.addQuadCurve(to: CGPoint(x: 50, y: top), controlPoint: CGPoint(x: 70, y: top + 25))
-            path.close()
-            UIColor(red: 0.04, green: 0.34 + CGFloat(index) * 0.065, blue: 0.28 + CGFloat(index) * 0.035, alpha: 1).setFill()
-            path.fill()
-            UIColor(red: 0.05, green: 0.29, blue: 0.22, alpha: 1).setStroke()
-            path.lineWidth = 0.7
-            path.stroke()
-        }
-        let garland = UIBezierPath()
-        garland.move(to: Self.bulbs[0])
-        for (start, end) in zip(Self.bulbs, Self.bulbs.dropFirst()) {
-            garland.addQuadCurve(to: end, controlPoint: CGPoint(x: (start.x + end.x) / 2.0, y: (start.y + end.y) / 2.0 + 1.8))
-        }
-        UIColor(red: 0.88, green: 0.78, blue: 0.43, alpha: 0.62).setStroke()
-        garland.lineWidth = 0.55
-        garland.stroke()
-        for (index, point) in Self.bulbs.enumerated() {
-            let color = Self.colors[index % Self.colors.count]
-            context.setShadow(offset: .zero, blur: 3, color: color.cgColor)
-            color.setFill()
-            UIBezierPath(ovalIn: CGRect(x: point.x - 1, y: point.y - 1, width: 2, height: 2)).fill()
-        }
-        context.setShadow(offset: .zero, blur: 5, color: UIColor.systemYellow.cgColor)
-        UIColor.systemYellow.setFill()
-        let star = UIBezierPath()
-        for i in 0..<10 {
-            let angle = CGFloat(i) * .pi / 5.0 - .pi / 2.0
-            let radius: CGFloat = i.isMultiple(of: 2) ? 9.0 : 4.0
-            let point = CGPoint(x: 50 + cos(angle) * radius, y: 17 + sin(angle) * radius)
-            if i == 0 { star.move(to: point) } else { star.addLine(to: point) }
-        }
-        star.close()
-        star.fill()
     }
 }
 
@@ -379,8 +417,16 @@ final class GlassgramProfileTreeEditor: UIViewController, UICollectionViewDataSo
     private var disposable: Disposable?
     private let tree = GlassgramProfileTreeView(frame: .zero)
     private let collection = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewFlowLayout())
+    private let wallpaper = CAGradientLayer()
+    private let panel = UIView()
+    private let handle = UIView()
+    private let titleLabel = UILabel()
+    private let giftsTitle = UILabel()
     private let hint = UILabel()
+    private let closeButton = UIButton(type: .system)
+    private let doneButton = UIButton(type: .system)
     var profileTreeTarget: (() -> GlassgramProfileTreeView?)?
+    private var isRussian: Bool { self.context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode.hasPrefix("ru") } }
 
     init(context: AccountContext, peerId: EnginePeer.Id, giftsContext: ProfileGiftsContext?) {
         self.context = context
@@ -396,17 +442,50 @@ final class GlassgramProfileTreeEditor: UIViewController, UICollectionViewDataSo
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        self.title = "Ёлка профиля"
-        self.view.backgroundColor = .systemGroupedBackground
-        self.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(self.cancel))
-        self.navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(self.save))
-        self.tree.backgroundColor = .secondarySystemGroupedBackground
-        self.tree.layer.cornerRadius = 24
+        self.view.backgroundColor = UIColor(red: 0.64, green: 0.37, blue: 0.19, alpha: 1.0)
+        self.wallpaper.colors = [
+            UIColor(red: 0.75, green: 0.49, blue: 0.30, alpha: 1).cgColor,
+            UIColor(red: 0.83, green: 0.55, blue: 0.32, alpha: 1).cgColor,
+            UIColor(red: 0.63, green: 0.36, blue: 0.16, alpha: 1).cgColor,
+        ]
+        self.wallpaper.locations = [0, 0.52, 1]
+        self.wallpaper.startPoint = CGPoint(x: 0.35, y: 0)
+        self.wallpaper.endPoint = CGPoint(x: 0.64, y: 1)
+        self.view.layer.insertSublayer(self.wallpaper, at: 0)
+        self.titleLabel.text = self.isRussian ? "Моя ёлка" : "My Tree"
+        self.titleLabel.textAlignment = .center
+        self.titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
+        self.titleLabel.textColor = .white
+        self.closeButton.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)), for: .normal)
+        self.closeButton.accessibilityLabel = self.isRussian ? "Закрыть" : "Close"
+        self.closeButton.tintColor = .white
+        self.closeButton.backgroundColor = .white.withAlphaComponent(0.16)
+        self.closeButton.layer.borderWidth = 0.5
+        self.closeButton.layer.borderColor = UIColor.white.withAlphaComponent(0.30).cgColor
+        self.closeButton.layer.cornerRadius = 22
+        self.closeButton.addTarget(self, action: #selector(self.cancel), for: .touchUpInside)
+        self.doneButton.setTitle(self.isRussian ? "Готово" : "Done", for: .normal)
+        self.doneButton.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
+        self.doneButton.setTitleColor(.white, for: .normal)
+        self.doneButton.backgroundColor = UIColor(red: 0.03, green: 0.53, blue: 0.99, alpha: 1)
+        self.doneButton.layer.cornerRadius = 22
+        self.doneButton.addTarget(self, action: #selector(self.save), for: .touchUpInside)
         self.tree.addInteraction(UIDropInteraction(delegate: self))
         self.tree.update(self.ornaments, context: self.context)
+        self.panel.backgroundColor = UIColor(white: 0.025, alpha: 1)
+        self.panel.layer.cornerRadius = 27
+        self.panel.layer.cornerCurve = .continuous
+        self.panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        self.panel.clipsToBounds = true
+        self.handle.backgroundColor = UIColor(white: 1, alpha: 0.24)
+        self.handle.layer.cornerRadius = 2
+        self.giftsTitle.text = self.peerId == self.context.account.peerId ? (self.isRussian ? "Мои подарки" : "My Gifts") : (self.isRussian ? "Подарки" : "Gifts")
+        self.giftsTitle.textAlignment = .center
+        self.giftsTitle.font = .systemFont(ofSize: 17, weight: .semibold)
+        self.giftsTitle.textColor = .white
         self.hint.textAlignment = .center
-        self.hint.font = .preferredFont(forTextStyle: .footnote)
-        self.hint.textColor = .secondaryLabel
+        self.hint.font = .systemFont(ofSize: 13)
+        self.hint.textColor = UIColor(white: 1.0, alpha: 0.62)
         self.hint.numberOfLines = 0
         self.collection.backgroundColor = .clear
         self.collection.register(GlassgramTreeGiftCell.self, forCellWithReuseIdentifier: "gift")
@@ -414,23 +493,38 @@ final class GlassgramProfileTreeEditor: UIViewController, UICollectionViewDataSo
         self.collection.delegate = self
         self.collection.dragDelegate = self
         self.collection.dragInteractionEnabled = true
-        let stack = UIStackView(arrangedSubviews: [self.tree, self.hint, self.collection])
-        stack.axis = .vertical
-        stack.spacing = 12
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        self.view.addSubview(stack)
-        let safe = self.view.safeAreaLayoutGuide
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: safe.topAnchor, constant: 12),
-            stack.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
-            self.tree.heightAnchor.constraint(equalTo: safe.heightAnchor, multiplier: 0.48)
-        ])
-        self.hint.text = "Загружаю подарки…"
+        for view in [self.tree, self.panel, self.titleLabel, self.closeButton, self.doneButton] { self.view.addSubview(view) }
+        for view in [self.handle, self.giftsTitle, self.hint, self.collection] { self.panel.addSubview(view) }
+        self.hint.text = self.isRussian ? "Загрузка подарков…" : "Loading gifts…"
         self.disposable = (self.giftsContext.state |> deliverOnMainQueue).start(next: { [weak self] state in
             self?.updateChoices(state.gifts)
         })
+    }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let safe = self.view.safeAreaInsets
+        let width = self.view.bounds.width
+        let height = self.view.bounds.height
+        let top = safe.top + 6
+        let left = safe.left + 14
+        let right = width - safe.right - 14
+        let panelTop = min(height * 0.68, height - safe.bottom - 155)
+        self.wallpaper.frame = self.view.bounds
+        self.closeButton.frame = CGRect(x: left, y: top, width: 44, height: 44)
+        self.doneButton.frame = CGRect(x: right - 77, y: top, width: 77, height: 44)
+        self.titleLabel.frame = CGRect(x: max(left + 54, width * 0.25), y: top, width: width * 0.50, height: 44)
+        self.tree.frame = CGRect(x: safe.left, y: top + 50, width: width - safe.left - safe.right, height: max(1, panelTop - top - 56))
+        self.panel.frame = CGRect(x: 0, y: panelTop, width: width, height: height - panelTop)
+        self.handle.frame = CGRect(x: (width - 34) / 2, y: 7, width: 34, height: 4)
+        self.giftsTitle.frame = CGRect(x: left, y: 16, width: right - left, height: 22)
+        self.hint.frame = CGRect(x: left, y: 39, width: right - left, height: 21)
+        let gridWidth = right - left + 8
+        if self.collection.frame.width != gridWidth { self.collection.collectionViewLayout.invalidateLayout() }
+        self.collection.frame = CGRect(x: left - 4, y: 67, width: gridWidth, height: max(1, height - panelTop - 67))
+        self.collection.contentInset.bottom = safe.bottom
     }
 
     private func updateChoices(_ gifts: [ProfileGiftsContext.State.StarGift]) {
@@ -443,9 +537,13 @@ final class GlassgramProfileTreeEditor: UIViewController, UICollectionViewDataSo
                 let id = reference.map { String(describing: $0) } ?? "regular-\(item.id)"
                 return .init(id: id, name: item.title ?? "Подарок за \(item.price) ⭐", file: item.file, slot: 0)
             case let .unique(item):
+                let backdrop = item.attributes.compactMap { attribute -> Int32? in
+                    if case let .backdrop(_, _, inner, _, _, _, _) = attribute { return inner }
+                    return nil
+                }.first
                 for attribute in item.attributes {
                     if case let .model(_, file, _, _) = attribute {
-                        return .init(id: item.slug, name: item.title, file: file, slot: 0)
+                        return .init(id: item.slug, name: item.title, file: file, slot: 0, color: backdrop)
                     }
                 }
                 return nil
@@ -460,7 +558,13 @@ final class GlassgramProfileTreeEditor: UIViewController, UICollectionViewDataSo
     }
 
     private func refresh(animatedGiftId: String? = nil, from origin: CGPoint? = nil) {
-        self.hint.text = self.choices.isEmpty ? "В этом профиле пока нет доступных подарков" : "Перетащи подарок на ветку или нажми на него · \(self.ornaments.count)/\(GlassgramProfileTree.branches.count)"
+        if self.choices.isEmpty {
+            self.hint.text = self.isRussian ? "Здесь пока нет подарков" : "No gifts yet"
+        } else if self.ornaments.isEmpty {
+            self.hint.text = self.isRussian ? "Перетащи подарок на ветку" : "Drag a gift onto a branch"
+        } else {
+            self.hint.text = self.isRussian ? "Или нажми на подарок, чтобы добавить" : "Or tap a gift to add it"
+        }
         self.tree.update(self.ornaments, context: self.context, animatedGiftId: animatedGiftId, from: origin)
         self.collection.reloadData()
     }
@@ -476,7 +580,7 @@ final class GlassgramProfileTreeEditor: UIViewController, UICollectionViewDataSo
             if let point { slot = self.tree.closestBranch(to: point, among: free) } else { slot = free.first }
             guard let slot else { return }
             self.ornaments.removeAll { $0.id == gift.id }
-            self.ornaments.append(.init(id: gift.id, name: gift.name, file: gift.file, slot: slot))
+            self.ornaments.append(.init(id: gift.id, name: gift.name, file: gift.file, slot: slot, color: gift.color))
         }
         self.refresh(animatedGiftId: gift.id, from: origin)
     }
@@ -485,15 +589,21 @@ final class GlassgramProfileTreeEditor: UIViewController, UICollectionViewDataSo
 
     @objc private func save() {
         guard let data = try? JSONEncoder().encode(self.ornaments) else { return }
+        self.doneButton.isEnabled = false
+        self.closeButton.isEnabled = false
         UserDefaults.standard.set(data, forKey: self.storageKey)
+        GlassgramProfileTree.setHidden(false, key: self.storageKey)
         NotificationCenter.default.post(name: GlassgramProfileTree.changed, object: nil)
+        DispatchQueue.main.async { [weak self] in self?.finishSave() }
+    }
+
+    private func finishSave() {
         guard !UIAccessibility.isReduceMotionEnabled, !self.ornaments.isEmpty,
               let window = self.view.window, let target = self.profileTreeTarget?(), target.window === window,
-              !target.isHidden, target.bounds.width > 0 else {
+              !target.isHidden, target.bounds.width > 0, self.tree.bounds.width > 0 else {
             self.dismiss(animated: true)
             return
         }
-        self.navigationItem.rightBarButtonItem?.isEnabled = false
         let source = self.tree.sceneFrame(in: window)
         let movingTree = GlassgramProfileTreeView(frame: source)
         movingTree.isUserInteractionEnabled = false
@@ -523,9 +633,12 @@ final class GlassgramProfileTreeEditor: UIViewController, UICollectionViewDataSo
     }
 
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
-        let width = max(1.0, floor((collectionView.bounds.width - 22.0) / 3.0))
-        return CGSize(width: width, height: min(112.0, width))
+        let width = max(1.0, floor((collectionView.bounds.width - 16.0) / 3.0))
+        return CGSize(width: width, height: width)
     }
+
+    func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, minimumInteritemSpacingForSectionAt section: Int) -> CGFloat { 8 }
+    func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, minimumLineSpacingForSectionAt section: Int) -> CGFloat { 8 }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         let origin = collectionView.cellForItem(at: indexPath).map {
@@ -542,7 +655,25 @@ final class GlassgramProfileTreeEditor: UIViewController, UICollectionViewDataSo
         let gift = self.choices[indexPath.item]
         let item = UIDragItem(itemProvider: NSItemProvider(object: gift.name as NSString))
         item.localObject = gift
+        let contents = (collectionView.cellForItem(at: indexPath) as? GlassgramTreeGiftCell)?.giftContents
+        let context = self.context
+        item.previewProvider = {
+            let bubble = GlassgramTreeDragBubble(gift: gift, context: context, contents: contents)
+            let parameters = UIDragPreviewParameters()
+            parameters.backgroundColor = .clear
+            parameters.visiblePath = UIBezierPath(ovalIn: bubble.bounds.insetBy(dx: 2, dy: 2))
+            return UIDragPreview(view: bubble, parameters: parameters)
+        }
         return [item]
+    }
+
+    func collectionView(_ collectionView: UICollectionView, dragPreviewParametersForItemAt indexPath: IndexPath) -> UIDragPreviewParameters? {
+        guard let cell = collectionView.cellForItem(at: indexPath) else { return nil }
+        let preview = UIDragPreviewParameters()
+        preview.backgroundColor = .clear
+        let size = min(cell.bounds.width, cell.bounds.height) * 0.88
+        preview.visiblePath = UIBezierPath(ovalIn: CGRect(x: cell.bounds.midX - size / 2, y: cell.bounds.midY - size / 2, width: size, height: size))
+        return preview
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
@@ -560,15 +691,90 @@ final class GlassgramProfileTreeEditor: UIViewController, UICollectionViewDataSo
     }
 }
 
+private final class GlassgramTreeDragBubble: UIView {
+    init(gift: GlassgramProfileTree.Ornament, context: AccountContext, contents: Any?) {
+        super.init(frame: CGRect(x: 0, y: 0, width: 94, height: 94))
+        self.isOpaque = false
+        self.backgroundColor = .clear
+        let giftFrame = CGRect(x: 18, y: 18, width: 58, height: 58)
+        if let contents {
+            let image = CALayer()
+            image.frame = giftFrame
+            image.contentsGravity = .resizeAspect
+            image.contents = contents
+            self.layer.addSublayer(image)
+        } else {
+            let animation = GlassgramProfileTree.animation(gift.file, context: context, size: giftFrame.size)
+            animation.frame = giftFrame
+            animation.isVisibleForAnimations = true
+            self.layer.addSublayer(animation)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func draw(_ rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        let circle = UIBezierPath(ovalIn: self.bounds.insetBy(dx: 4, dy: 4))
+        let blue = UIColor(red: 0.21, green: 0.56, blue: 0.89, alpha: 0.21)
+        UIColor(red: 0.46, green: 0.70, blue: 1.0, alpha: 0.16).setFill()
+        circle.fill()
+        context.saveGState()
+        circle.addClip()
+        let colors = [UIColor.clear.cgColor, blue.cgColor, UIColor.white.withAlphaComponent(0.52).cgColor]
+        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 0.76, 1]) {
+            context.drawRadialGradient(gradient, startCenter: CGPoint(x: 44, y: 40), startRadius: 8, endCenter: CGPoint(x: 47, y: 47), endRadius: 43, options: [.drawsAfterEndLocation])
+        }
+        context.restoreGState()
+        UIColor.white.withAlphaComponent(0.42).setStroke()
+        circle.lineWidth = 0.8
+        circle.stroke()
+        let highlight = UIBezierPath()
+        highlight.move(to: CGPoint(x: 16, y: 32))
+        highlight.addQuadCurve(to: CGPoint(x: 39, y: 12), controlPoint: CGPoint(x: 24, y: 17))
+        UIColor.white.withAlphaComponent(0.82).setStroke()
+        highlight.lineWidth = 2.2
+        highlight.lineCapStyle = .round
+        highlight.stroke()
+        for (x, y, radius) in [(16.0, 58.0, 3.8), (28, 76, 2.4), (74, 26, 3.1), (76, 66, 4.1), (58, 81, 2.1)] {
+            let x = CGFloat(x)
+            let y = CGFloat(y)
+            let r = CGFloat(radius)
+            let glint = UIBezierPath()
+            glint.move(to: CGPoint(x: x, y: y - r))
+            glint.addQuadCurve(to: CGPoint(x: x + r, y: y), controlPoint: CGPoint(x: x, y: y))
+            glint.addQuadCurve(to: CGPoint(x: x, y: y + r), controlPoint: CGPoint(x: x, y: y))
+            glint.addQuadCurve(to: CGPoint(x: x - r, y: y), controlPoint: CGPoint(x: x, y: y))
+            glint.addQuadCurve(to: CGPoint(x: x, y: y - r), controlPoint: CGPoint(x: x, y: y))
+            glint.close()
+            UIColor.white.withAlphaComponent(0.76).setFill()
+            glint.fill()
+        }
+    }
+}
+
 private final class GlassgramTreeGiftCell: UICollectionViewCell {
     private var animation: InlineStickerItemLayer?
+    private let backdrop = CAGradientLayer()
+    private let shade = UIView()
     private let mark = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
+    var giftContents: Any? { self.animation?.contents }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         self.contentView.layer.cornerRadius = 15
-        self.contentView.backgroundColor = .secondarySystemGroupedBackground
+        self.contentView.layer.cornerCurve = .continuous
+        self.contentView.clipsToBounds = true
+        self.backdrop.type = .radial
+        self.backdrop.startPoint = CGPoint(x: 0.42, y: 0.35)
+        self.backdrop.endPoint = CGPoint(x: 1, y: 1)
+        self.contentView.layer.addSublayer(self.backdrop)
+        self.shade.backgroundColor = UIColor.black.withAlphaComponent(0.54)
+        self.contentView.addSubview(self.shade)
         self.contentView.addSubview(self.mark)
+        self.mark.tintColor = UIColor(red: 0.04, green: 0.56, blue: 1, alpha: 1)
+        self.mark.backgroundColor = .white
+        self.mark.layer.cornerRadius = 9.5
         self.isAccessibilityElement = true
         self.accessibilityTraits = .button
     }
@@ -577,9 +783,20 @@ private final class GlassgramTreeGiftCell: UICollectionViewCell {
     func configure(_ gift: GlassgramProfileTree.Ornament, context: AccountContext, selected: Bool) {
         self.animation?.removeFromSuperlayer()
         let layer = GlassgramProfileTree.animation(gift.file, context: context, size: CGSize(width: 74, height: 74))
-        self.contentView.layer.insertSublayer(layer, at: 0)
+        self.contentView.layer.insertSublayer(layer, above: self.backdrop)
         layer.isVisibleForAnimations = self.window != nil
         self.animation = layer
+        let color = UInt32(bitPattern: gift.color ?? 0x735542)
+        let red = CGFloat((color >> 16) & 255) / 255.0
+        let green = CGFloat((color >> 8) & 255) / 255.0
+        let blue = CGFloat(color & 255) / 255.0
+        self.backdrop.colors = [
+            UIColor(red: min(1, red * 1.16), green: min(1, green * 1.16), blue: min(1, blue * 1.16), alpha: 1).cgColor,
+            UIColor(red: red * 0.61, green: green * 0.61, blue: blue * 0.61, alpha: 1).cgColor,
+        ]
+        self.shade.isHidden = !selected
+        self.contentView.layer.borderWidth = selected ? 1.5 : 0
+        self.contentView.layer.borderColor = self.mark.tintColor.cgColor
         self.mark.isHidden = !selected
         self.accessibilityTraits = selected ? [.button, .selected] : .button
         self.accessibilityLabel = gift.name
@@ -591,6 +808,8 @@ private final class GlassgramTreeGiftCell: UICollectionViewCell {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
+        self.backdrop.frame = self.contentView.bounds
+        self.shade.frame = self.contentView.bounds
         self.animation?.frame = self.contentView.bounds.insetBy(dx: 12, dy: 8)
         self.mark.frame = CGRect(x: self.contentView.bounds.maxX - 25, y: 6, width: 19, height: 19)
     }

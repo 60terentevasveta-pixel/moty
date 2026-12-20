@@ -126,11 +126,11 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         if self.winterBearRecipe {
             let expected = Set((1...4).map { GlassgramLocalStarGiftStore.winterBearIngredientPrefix + String($0) })
             guard selected.count == 4, slugs == expected,
-                  let model = self.animation("GlassgramWinterBear", id: -915365),
+                  let model = self.animation("GlassgramRocketGingerbreadBear", id: -915366),
                   let hat = self.animation("GlassgramSantaHat", id: -915041) else { return .fail(.unavailable) }
             return self.finishCraft(slugs: slugs, attributes: [
-                .model(name: "Winter Bear", file: model, rarity: .permille(3), crafted: true),
-                .backdrop(name: "Black", id: 915001, innerColor: 0x191919, outerColor: 0x000000, patternColor: 0x494949, textColor: 0xffffff, rarity: .permille(10)),
+                .model(name: "Winter Bear", file: model, rarity: .permille(10), crafted: true),
+                .backdrop(name: "Black", id: 915001, innerColor: 0x191919, outerColor: 0x000000, patternColor: 0x494949, textColor: 0xffffff, rarity: .permille(5)),
                 .pattern(name: "Santa Hat", file: hat, rarity: .permille(5))
             ], title: "Winter Bear")
         }
@@ -196,10 +196,22 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         let inputs = gifts.filter { slugs.contains($0.slug) && self.canUse($0) }
         guard inputs.count == slugs.count, let base = inputs.first else { return .fail(.unavailable) }
         let resultId = self.winterBearRecipe ? Int64.random(in: Int64.min ... -1) : base.id
+        let number: Int32
+        let availability: StarGift.UniqueGift.Availability
+        if self.winterBearRecipe {
+            number = 482
+            availability = .init(issued: 482, total: 500)
+        } else if title == "Love bear" {
+            number = 1
+            availability = .init(issued: 1, total: 100)
+        } else {
+            number = base.number
+            availability = base.availability
+        }
         let result = StarGift.UniqueGift(
-            id: resultId, giftId: base.giftId, title: title ?? base.title, number: title == "Love bear" ? 1 : base.number,
+            id: resultId, giftId: base.giftId, title: title ?? base.title, number: number,
             slug: "glassgram-craft-\(UUID().uuidString)", owner: .peerId(self.peerId), attributes: attributes,
-            availability: title == "Love bear" ? .init(issued: 1, total: 100) : base.availability, giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
+            availability: availability, giftAddress: nil, resellAmounts: nil, resellForTonOnly: false,
             releasedBy: base.releasedBy, valueAmount: nil, valueCurrency: nil, valueUsdAmount: nil,
             flags: [], themePeerId: nil, peerColor: nil, hostPeerId: nil,
             minOfferStars: nil, craftChancePermille: 0

@@ -9,12 +9,14 @@ protocol GlassgramGiftCraftDataSource {
     func loadMore()
     func reload()
     func removeGifts(references: [StarGiftReference])
+    var requiredSelectionCount: Int? { get }
     func craft(references: [StarGiftReference]) -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError>
 }
 
 extension GlassgramGiftCraftDataSource {
     // Older Telegram versions have no removal callback. Local recipes consume inputs when saving the result.
     func removeGifts(references: [StarGiftReference]) {}
+    var requiredSelectionCount: Int? { return nil }
 }
 
 extension CraftGiftsContext: GlassgramGiftCraftDataSource {
@@ -27,6 +29,9 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
     private let peerId: EnginePeer.Id
     private let collection: Int64
     private let ingredientPrefix: String?
+    private let customRecipe: GlassgramGiftRecipe?
+    private let startsWithRecipeIngredient: Bool
+    var requiredSelectionCount: Int? { self.customRecipe?.count ?? self.ingredientPrefix.map { _ in 4 } }
     private var winterBearRecipe: Bool { self.ingredientPrefix == GlassgramLocalStarGiftStore.winterBearIngredientPrefix }
     private var sundaeRecipe: Bool { self.ingredientPrefix == GlassgramLocalStarGiftStore.sundaeIngredientPrefix }
     private let key: String
@@ -36,7 +41,18 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         self.context = context
         self.peerId = peerId
         self.collection = collection
-        self.ingredientPrefix = GlassgramLocalStarGiftStore.fourGiftCraftIngredientPrefix(startingSlug)
+        let startsWithRecipeIngredient = startingSlug.hasPrefix(GlassgramGiftRecipe.craftIngredientPrefix)
+        self.startsWithRecipeIngredient = startsWithRecipeIngredient
+        let ingredientPrefix = GlassgramLocalStarGiftStore.fourGiftCraftIngredientPrefix(startingSlug)
+        if startsWithRecipeIngredient {
+            self.customRecipe = GlassgramGiftRecipe.recipe(.craft, giftId: collection, accountId: context.account.peerId)
+                .flatMap { startingSlug.hasPrefix($0.ingredientPrefix) ? $0 : nil }
+        } else if ingredientPrefix == nil, !startingSlug.hasPrefix("glassgram-seasonal-"), !startingSlug.hasPrefix("glassgram-outfit-") {
+            self.customRecipe = GlassgramGiftRecipe.recipe(.collectibleCraft, giftId: collection, accountId: context.account.peerId)
+        } else {
+            self.customRecipe = nil
+        }
+        self.ingredientPrefix = ingredientPrefix
         self.key = GlassgramLocalStarGiftStore.collectionKey(peerId: peerId, accountId: context.account.peerId)
         DispatchQueue.main.async { [weak self] in self?.reload() }
     }
@@ -47,7 +63,7 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
 
     func reload() {
         let items: [StarGift.UniqueGift]
-        if self.collection == GlassgramLocalStarGiftStore.figureId {
+        if self.collection == GlassgramLocalStarGiftStore.figureId && self.customRecipe == nil && !self.startsWithRecipeIngredient {
             items = self.figureParts()
         } else {
             items = self.collectionGifts().filter(self.canUse)
@@ -66,7 +82,16 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
 
     private func canUse(_ gift: StarGift.UniqueGift) -> Bool {
         guard gift.giftId == self.collection, gift.giftAddress == nil, gift.hostPeerId == nil else { return false }
-        guard GlassgramLocalStarGiftStore.fourGiftCraftIngredientPrefix(gift.slug) == self.ingredientPrefix else { return false }
+        if self.customRecipe?.kind == .collectibleCraft {
+            return !gift.slug.hasPrefix("glassgram-seasonal-") && !gift.slug.hasPrefix("glassgram-outfit-")
+        }
+        if self.startsWithRecipeIngredient {
+            guard let recipe = self.customRecipe, gift.slug.hasPrefix(recipe.ingredientPrefix),
+                  let slot = Int(gift.slug.dropFirst(recipe.ingredientPrefix.count)), (1...recipe.count).contains(slot) else { return false }
+        } else {
+            guard !gift.slug.hasPrefix(GlassgramGiftRecipe.craftIngredientPrefix),
+                  GlassgramLocalStarGiftStore.fourGiftCraftIngredientPrefix(gift.slug) == self.ingredientPrefix else { return false }
+        }
         if let chance = gift.craftChancePermille { return chance > 0 }
         return !gift.slug.hasPrefix("glassgram-craft-")
     }
@@ -122,8 +147,13 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         guard (1...4).contains(slugs.count), slugs.count == references.count else {
             return .fail(.unavailable)
         }
-        if self.collection == GlassgramLocalStarGiftStore.figureId { return self.dressFigure(slugs) }
+        if self.collection == GlassgramLocalStarGiftStore.figureId && self.customRecipe == nil && !self.startsWithRecipeIngredient { return self.dressFigure(slugs) }
         let selected = self.collectionGifts().filter { slugs.contains($0.slug) && self.canUse($0) }
+        if self.startsWithRecipeIngredient || self.customRecipe != nil {
+            guard let recipe = self.customRecipe, selected.count == recipe.count, slugs.count == recipe.count,
+                  let attributes = recipe.attributes(account: self.context.account) else { return .fail(.unavailable) }
+            return self.finishCraft(slugs: slugs, attributes: attributes, title: recipe.giftName)
+        }
         if let ingredientPrefix = self.ingredientPrefix {
             let expected = Set((1...4).map { ingredientPrefix + String($0) })
             guard selected.count == 4, slugs == expected else { return .fail(.unavailable) }
@@ -207,7 +237,7 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         let gifts = self.collectionGifts()
         let inputs = gifts.filter { slugs.contains($0.slug) && self.canUse($0) }
         guard inputs.count == slugs.count, let base = inputs.first else { return .fail(.unavailable) }
-        let resultId = self.ingredientPrefix != nil ? Int64.random(in: Int64.min ... -1) : base.id
+        let resultId = self.ingredientPrefix != nil || self.customRecipe != nil ? Int64.random(in: Int64.min ... -1) : base.id
         let number: Int32
         let availability: StarGift.UniqueGift.Availability
         if self.sundaeRecipe {

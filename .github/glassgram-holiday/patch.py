@@ -546,7 +546,7 @@ replace(
         let generic = GlassgramLocalStarGiftStore.gifts(peerId: self.peerId, accountId: self.context.account.peerId)
         let entries: [StarGift] = unique.map { .unique(GlassgramLocalStarGiftStore.updatedHeart($0, account: self.context.account)) } + generic.map { .generic($0) }
         func glassgramCanUpgrade(_ gift: StarGift) -> Bool {
-            if case let .generic(value) = gift { return value.upgradeStars != nil || GlassgramLocalStarGiftStore.hasCustomUpgrade(value) }
+            if case let .generic(value) = gift { return value.upgradeStars != nil || GlassgramLocalStarGiftStore.hasCustomUpgrade(value, accountId: self.context.account.peerId) }
             return false
         }
         return entries.map { gift in
@@ -621,7 +621,11 @@ replace(
             let shownGift = GlassgramLocalStarGiftStore.displayGift(gift, ownerId: peerId)
             let detail = GiftViewScreen(context: self.context, subject: .uniqueGift(shownGift, nil))
             detail.glassgramShowsProfileOwner = true
-            if gift.giftAddress == nil, gift.hostPeerId == nil, (gift.craftChancePermille ?? 1) > 0 {
+            let hasRecipe = !gift.slug.hasPrefix(GlassgramGiftRecipe.craftIngredientPrefix)
+                || GlassgramGiftRecipe.recipe(.craft, giftId: gift.giftId, accountId: accountId) != nil
+            let hasCollectibleRecipe = !gift.slug.hasPrefix("glassgram-seasonal-") && !gift.slug.hasPrefix("glassgram-outfit-")
+                && GlassgramGiftRecipe.recipe(.collectibleCraft, giftId: gift.giftId, accountId: accountId) != nil
+            if hasRecipe, gift.giftAddress == nil, gift.hostPeerId == nil, hasCollectibleRecipe || (gift.craftChancePermille ?? 1) > 0 {
                 detail.glassgramCraftAction = { [weak self, weak detail, weak parent] in
                     guard let self, let parent else { return }
                     detail?.dismissAnimated()
@@ -631,7 +635,7 @@ replace(
             parent.push(detail)
         case let .generic(gift):
             let detail = GiftViewScreen(context: self.context, subject: .profileGift(peerId, product))
-            if gift.upgradeStars != nil || GlassgramLocalStarGiftStore.hasCustomUpgrade(gift) {
+            if gift.upgradeStars != nil || GlassgramLocalStarGiftStore.hasCustomUpgrade(gift, accountId: accountId) {
                 detail.glassgramLocalUpgrade = { attributes in
                     return GlassgramLocalStarGiftStore.upgrade(gift, peerId: peerId, accountId: accountId, attributes: attributes)
                 }
@@ -694,7 +698,7 @@ replace(
 )
 replace(
     'let rawDescriptionString = environment.strings.Gift_Craft_Description(giftTitle).string',
-    'let rawDescriptionString = component.gift.slug.hasPrefix("glassgram-outfit-") ? (GlassgramLocalStarGiftStore.figureUsesCandle ? "Добавьте Eternal Candle из профиля." : GlassgramLocalStarGiftStore.figureUsesPepe ? "Добавьте Plush Pepe и Light Sword #79292 из профиля." : (GlassgramLocalStarGiftStore.figureUsesRedo ? "Добавьте Redo и кроссовки из профиля." : "Добавьте лонгслив и кроссовки из профиля.")) : component.gift.slug.hasPrefix(GlassgramLocalStarGiftStore.winterBearIngredientPrefix) ? "Добавьте 4 обычных мишек для изготовления." : component.gift.slug.hasPrefix(GlassgramLocalStarGiftStore.sundaeIngredientPrefix) ? "Добавьте 4 обычных мороженых для изготовления." : component.craftContext.isLocal ? "Добавьте до 4 подарков для изготовления." : environment.strings.Gift_Craft_Description(giftTitle).string'
+    'let rawDescriptionString = component.gift.slug.hasPrefix(GlassgramGiftRecipe.craftIngredientPrefix) ? "Нужно подарков: \\(component.craftContext.requiredSelectionCount ?? 0)." : component.gift.slug.hasPrefix("glassgram-outfit-") ? (GlassgramLocalStarGiftStore.figureUsesCandle ? "Добавьте Eternal Candle из профиля." : GlassgramLocalStarGiftStore.figureUsesPepe ? "Добавьте Plush Pepe и Light Sword #79292 из профиля." : (GlassgramLocalStarGiftStore.figureUsesRedo ? "Добавьте Redo и кроссовки из профиля." : "Добавьте лонгслив и кроссовки из профиля.")) : component.gift.slug.hasPrefix(GlassgramLocalStarGiftStore.winterBearIngredientPrefix) ? "Добавьте 4 обычных мишек для изготовления." : component.gift.slug.hasPrefix(GlassgramLocalStarGiftStore.sundaeIngredientPrefix) ? "Добавьте 4 обычных мороженых для изготовления." : component.craftContext.isLocal ? "Добавьте до 4 подарков для изготовления." : environment.strings.Gift_Craft_Description(giftTitle).string'
 )
 replace(
     "string: environment.strings.Gift_Craft_Title,",
@@ -727,7 +731,7 @@ replace(
 replace('ribbon: GiftItemComponent.Ribbon(text: ribbonText, font: .monospaced, color: ribbonColor, outline: nil),', 'ribbon: gift.gift.slug.hasPrefix("glassgram-seasonal-") ? nil : GiftItemComponent.Ribbon(text: ribbonText, font: .monospaced, color: ribbonColor, outline: nil),')
 replace(
     "isEnabled: state.displayInfo ? true : state.selectedGiftIds.count > 0,",
-    'isEnabled: state.displayInfo || state.displayFailure || (component.gift.slug.hasPrefix("glassgram-outfit-") ? state.selectedGiftIds.count == GlassgramLocalStarGiftStore.figureIngredientCount : GlassgramLocalStarGiftStore.fourGiftCraftIngredientPrefix(component.gift.slug) != nil ? state.selectedGiftIds.count == 4 : state.selectedGiftIds.count > 0),'
+    'isEnabled: state.displayInfo || state.displayFailure || (craftContext.requiredSelectionCount.map { state.selectedGiftIds.count == $0 } ?? (component.gift.slug.hasPrefix("glassgram-outfit-") ? state.selectedGiftIds.count == GlassgramLocalStarGiftStore.figureIngredientCount : state.selectedGiftIds.count > 0)),'
 )
 source.write_text(text, encoding="utf-8", newline="\n")
 
@@ -794,6 +798,8 @@ source.write_text(text, encoding="utf-8", newline="\n")
 source = checkout / "submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGifts.swift"
 with source.open("a", encoding="utf-8") as file:
     file.write("\n" + (assets / "stars-profile-store.swift").read_text(encoding="utf-8-sig"))
+    file.write("\n" + (assets / "gift-recipes-store.swift").read_text(encoding="utf-8"))
+shutil.copyfile(assets / "gift-recipes-ui.swift", checkout / "submodules/TelegramUI/Sources/GlassgramGiftRecipesController.swift")
 (profile_sources / "GlassgramStarsCatalogController.swift").write_text(
     (assets / "stars-profile-catalog.swift").read_text(encoding="utf-8-sig"),
     encoding="utf-8", newline="\n"
@@ -922,7 +928,7 @@ replace(
 )
 replace(
     "            if case let .unique(gift) = subject.arguments?.gift, gift.resellForTonOnly {",
-    """            if case let .unique(gift) = subject.arguments?.gift, gift.slug.hasPrefix("glassgram-upgrade-") && !gift.slug.hasPrefix("glassgram-upgrade-heart-") && !gift.slug.hasPrefix("glassgram-upgrade-pin-") && !gift.slug.hasPrefix("glassgram-upgrade-sundae-") {
+    """            if case let .unique(gift) = subject.arguments?.gift, gift.slug.hasPrefix("glassgram-upgrade-") && !gift.slug.hasPrefix("glassgram-upgrade-heart-") && !gift.slug.hasPrefix("glassgram-upgrade-pin-") && !gift.slug.hasPrefix("glassgram-upgrade-sundae-") && !gift.slug.hasPrefix("glassgram-upgrade-recipe-") {
                 self.glassgramLoadEdition(gift.giftId)
             }
             if case let .unique(gift) = subject.arguments?.gift, gift.resellForTonOnly {"""
@@ -930,14 +936,14 @@ replace(
 replace(
     "                    let isLocalUpgrade = controller.glassgramLocalUpgrade != nil",
     """                    let isLocalUpgrade = controller.glassgramLocalUpgrade != nil
-                    if isLocalUpgrade, case let .unique(gift) = result.gift, !gift.slug.hasPrefix("glassgram-upgrade-pin-"), !gift.slug.hasPrefix("glassgram-upgrade-sundae-") {
+                    if isLocalUpgrade, case let .unique(gift) = result.gift, !gift.slug.hasPrefix("glassgram-upgrade-pin-"), !gift.slug.hasPrefix("glassgram-upgrade-sundae-"), !gift.slug.hasPrefix("glassgram-upgrade-recipe-") {
                         self.glassgramLoadEdition(gift.giftId)
                     }"""
 )
 replace(
     "                    let issuedString = presentationStringsFormattedNumber(uniqueGift.availability.issued, environment.dateTimeFormat.groupingSeparator)\n                    let totalString = presentationStringsFormattedNumber(uniqueGift.availability.total, environment.dateTimeFormat.groupingSeparator)",
     """                    let keepsLocalEdition = uniqueGift.slug.hasPrefix("glassgram-upgrade-heart-")
-                        || uniqueGift.slug.hasPrefix("glassgram-upgrade-pin-") || uniqueGift.slug.hasPrefix("glassgram-upgrade-sundae-") || uniqueGift.giftId == 6028601630662853006
+                        || uniqueGift.slug.hasPrefix("glassgram-upgrade-pin-") || uniqueGift.slug.hasPrefix("glassgram-upgrade-sundae-") || uniqueGift.slug.hasPrefix("glassgram-upgrade-recipe-") || uniqueGift.giftId == 6028601630662853006
                     let edition = uniqueGift.slug.hasPrefix("glassgram-upgrade-") && !keepsLocalEdition ? state.glassgramEdition : uniqueGift.availability
                     let issuedString = edition.map { presentationStringsFormattedNumber($0.issued, environment.dateTimeFormat.groupingSeparator) } ?? "—"
                     let totalString = presentationStringsFormattedNumber(edition?.total ?? uniqueGift.availability.total, environment.dateTimeFormat.groupingSeparator)"""
@@ -952,7 +958,7 @@ replace(
             if let controller = self.getController() as? GiftViewScreen,
                controller.glassgramLocalUpgrade != nil,
                case let .generic(gift) = self.subject.arguments?.gift,
-               GlassgramLocalStarGiftStore.hasCustomUpgrade(gift) {
+               GlassgramLocalStarGiftStore.hasCustomUpgrade(gift, accountId: self.context.account.peerId) {
                 if self.glassgramHeartResult == nil {
                     guard !self.inProgress else { return }
                     self.inProgress = true
@@ -968,8 +974,10 @@ replace(
                         let isPin = GlassgramLocalStarGiftStore.isTelegramPin(gift)
                         let isSundae = GlassgramLocalStarGiftStore.isIceCreamSundae(gift)
                         self.glassgramPreviewIdBase = isSundae ? -915370 : (isPin ? -915350 : (isChampagne ? -915060 : (isBox ? -915050 : -915030)))
-                        guard let data,
-                              let heart = self.glassgramMakeHeartUpgrade(original: data, isBox: isBox, isChampagne: isChampagne, isPin: isPin, isSundae: isSundae) else {
+                        let custom = GlassgramGiftRecipe.recipe(.upgrade, giftId: gift.id, accountId: account.peerId)
+                        if let custom { self.glassgramPreviewIdBase = custom.mediaId - 1 }
+                        guard let original = data ?? custom?.sticker,
+                              let heart = self.glassgramMakeHeartUpgrade(original: original, isBox: isBox, isChampagne: isChampagne, isPin: isPin, isSundae: isSundae, custom: custom) else {
                             self.updated()
                             return
                         }
@@ -985,7 +993,7 @@ replace(
     "        fileprivate var glassgramHeartResult: [StarGift.UniqueGift.Attribute]?",
     """        fileprivate var glassgramHeartResult: [StarGift.UniqueGift.Attribute]?
 
-        private func glassgramMakeHeartUpgrade(original: Data, isBox: Bool, isChampagne: Bool, isPin: Bool, isSundae: Bool) -> (preview: [StarGift.UniqueGift.Attribute], result: [StarGift.UniqueGift.Attribute])? {
+        private func glassgramMakeHeartUpgrade(original: Data, isBox: Bool, isChampagne: Bool, isPin: Bool, isSundae: Bool, custom: GlassgramGiftRecipe?) -> (preview: [StarGift.UniqueGift.Attribute], result: [StarGift.UniqueGift.Attribute])? {
             func file(_ name: String, _ ext: String, _ id: Int64) -> TelegramMediaFile? {
                 guard let url = Bundle.main.url(forResource: name, withExtension: ext),
                       let data = try? Data(contentsOf: url) else { return nil }
@@ -1009,7 +1017,7 @@ replace(
             let hearts: StarGift.UniqueGift.Attribute = .pattern(name: isBox ? "Santa Hat" : "Heart", file: pattern, rarity: .permille(isChampagne ? 3 : (isBox ? 2 : 5)))
             guard let diamond = file("GlassgramHeartDiamond", "tgs", -915003),
                   let spark = file("GlassgramHeartSpark", "tgs", -915004),
-                  let json = TGGUnzipData(original, 5 * 1024 * 1024),
+                  let json = TGGUnzipData(original, 5 * 1024 * 1024) ?? custom.flatMap({ TGGUnzipData($0.sticker, 5 * 1024 * 1024) }),
                   let animation = try? JSONSerialization.jsonObject(with: json) else { return nil }
 
             func recolor(_ value: Any, shift: CGFloat) -> Any {
@@ -1019,12 +1027,12 @@ replace(
                 guard let item = value as? [String: Any] else { return value }
                 var updated = item.mapValues { recolor($0, shift: shift) }
                 func shiftRGB(_ channels: [Double]) -> [Double] {
-                    guard channels.count >= 3 else { return channels }
+                    guard channels.count >= 3, shift >= 0 else { return channels }
                     let color = UIColor(red: CGFloat(channels[0]), green: CGFloat(channels[1]), blue: CGFloat(channels[2]), alpha: 1)
                     var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
                     guard color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) else { return channels }
                     let shifted: UIColor
-                    if isPin {
+                    if isPin || (custom != nil && saturation < 0.12) {
                         guard shift >= 0 else { return channels }
                         let tintStrength = 0.50 * (1.0 - brightness * 0.55)
                         shifted = UIColor(hue: shift, saturation: max(tintStrength, saturation * 0.65), brightness: brightness, alpha: 1)
@@ -1056,7 +1064,9 @@ replace(
             }
 
             let colors: [(String, CGFloat)]
-            if isSundae {
+            if custom != nil {
+                colors = [("Оригинал", -1.0), ("Холодный", 0.55), ("Лиловый", 0.76), ("Золотой", 0.13)]
+            } else if isSundae {
                 colors = [("Gold", 0), ("Mint", 0.28), ("Sky Blue", 0.48), ("Violet", 0.66)]
             } else if isPin {
                 colors = [("Silver", -1), ("Ice Blue", 0.56), ("Lilac", 0.75), ("Champagne Gold", 0.12)]
@@ -1083,6 +1093,10 @@ replace(
                 .backdrop(name: "Blue", id: 915003, innerColor: 0x4f8ac3, outerColor: 0x22396f, patternColor: 0xa8d8ff, textColor: 0xffffff, rarity: .permille(2)),
                 .backdrop(name: "Gold", id: 915004, innerColor: 0xac792d, outerColor: 0x563623, patternColor: 0xffdb9f, textColor: 0xffffff, rarity: .permille(2))
             ]
+            if let custom {
+                guard let result = custom.attributes(account: self.context.account) else { return nil }
+                return (previews + patterns + backdrops, result)
+            }
             if isSundae {
                 let result: StarGift.UniqueGift.Attribute = .model(name: "Cosmic Cream", file: model, rarity: .permille(1), crafted: false)
                 let symbol: StarGift.UniqueGift.Attribute = .pattern(name: "Spark", file: spark, rarity: .permille(2))
@@ -1100,7 +1114,7 @@ replace(
 )
 replace(
     "                    if arguments.canUpgrade || arguments.upgradeStars != nil || arguments.prepaidUpgradeHash != nil {",
-    """                    let isLocalHeart = arguments.reference == nil && GlassgramLocalStarGiftStore.hasCustomUpgrade(gift)
+    """                    let isLocalHeart = arguments.reference == nil && GlassgramLocalStarGiftStore.hasCustomUpgrade(gift, accountId: component.context.account.peerId)
                     if !isLocalHeart && (arguments.canUpgrade || arguments.upgradeStars != nil || arguments.prepaidUpgradeHash != nil) {"""
 )
 replace(

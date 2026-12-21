@@ -55,18 +55,6 @@ final class GlassgramStarsCatalogController: UITableViewController {
 
     deinit { self.subscriptions.dispose() }
 
-    private func archivedIceCreamSundae() -> StarGift.Gift? {
-        guard let url = Bundle.main.url(forResource: "GlassgramIceCreamSundae", withExtension: "tgs"),
-              let data = try? Data(contentsOf: url) else { return nil }
-        let file = GlassgramLocalStarGiftStore.heartMedia(account: self.context.account, data: data, name: url.lastPathComponent, ext: "tgs", id: -915376)
-        return StarGift.Gift(
-            id: GlassgramLocalStarGiftStore.iceCreamSundaeId, title: "Ice Cream Sundae", file: file, price: 150, convertStars: 128,
-            availability: .init(remains: 0, total: 250_000, resale: 0, minResaleStars: nil), soldOut: nil, flags: [],
-            upgradeStars: nil, releasedBy: nil, perUserLimit: nil, lockedUntilDate: nil, auctionSlug: nil,
-            auctionGiftsPerRound: nil, auctionStartDate: nil, upgradeVariantsCount: nil, background: nil
-        )
-    }
-
     override func viewDidLoad() {
         super.viewDidLoad()
         self.title = "Подарки за звёзды"
@@ -77,7 +65,7 @@ final class GlassgramStarsCatalogController: UITableViewController {
         empty.textAlignment = .center
         empty.numberOfLines = 0
         self.loadBears()
-        let archivedSundae = self.archivedIceCreamSundae()
+        let archivedSundae = GlassgramLocalStarGiftStore.archivedIceCreamSundae(account: self.context.account)
         if let archivedSundae {
             self.gifts = [archivedSundae]
         }
@@ -134,6 +122,18 @@ final class GlassgramStarsCatalogController: UITableViewController {
             return
         }
         let gift = self.gifts[indexPath.row - self.bears.count]
+        let custom = GlassgramGiftRecipe.recipe(.craft, giftId: gift.id, accountId: self.context.account.peerId)
+        if let recipe = custom, !GlassgramLocalStarGiftStore.isIceCreamSundae(gift), !GlassgramLocalStarGiftStore.isRegularBear(gift), !GlassgramLocalStarGiftStore.isChampagne(gift) {
+            let menu = UIAlertController(title: recipe.giftName, message: nil, preferredStyle: .alert)
+            menu.addAction(UIAlertAction(title: "Добавить подарок", style: .default) { [weak self] _ in
+                guard let self else { return }
+                if GlassgramLocalStarGiftStore.add(gift, peerId: self.peerId, accountId: self.context.account.peerId) { self.tableView.reloadData() }
+            })
+            menu.addAction(self.recipeAction(recipe, gift: gift))
+            menu.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+            self.present(menu, animated: true)
+            return
+        }
         if GlassgramLocalStarGiftStore.isIceCreamSundae(gift) {
             let menu = UIAlertController(title: "Ice Cream Sundae", message: nil, preferredStyle: .alert)
             menu.addAction(UIAlertAction(title: "Добавить для улучшения", style: .default) { [weak self] _ in
@@ -145,6 +145,7 @@ final class GlassgramStarsCatalogController: UITableViewController {
             menu.addAction(UIAlertAction(title: "Добавить 4 мороженых для крафта", style: .default) { [weak self] _ in
                 self?.addCraftIngredients(gift, title: "Ice Cream Sundae", prefix: GlassgramLocalStarGiftStore.sundaeIngredientPrefix, idBase: -915380)
             })
+            if let custom { menu.addAction(self.recipeAction(custom, gift: gift)) }
             menu.addAction(UIAlertAction(title: "Отмена", style: .cancel))
             self.present(menu, animated: true)
             return
@@ -160,6 +161,7 @@ final class GlassgramStarsCatalogController: UITableViewController {
             menu.addAction(UIAlertAction(title: "Добавить 4 мишек для крафта", style: .default) { [weak self] _ in
                 self?.addCraftIngredients(gift, title: "Мишка", prefix: GlassgramLocalStarGiftStore.winterBearIngredientPrefix, idBase: -915360)
             })
+            if let custom { menu.addAction(self.recipeAction(custom, gift: gift)) }
             menu.addAction(UIAlertAction(title: "Отмена", style: .cancel))
             self.present(menu, animated: true)
             return
@@ -175,6 +177,7 @@ final class GlassgramStarsCatalogController: UITableViewController {
             menu.addAction(UIAlertAction(title: "Добавить 4 бутылки для крафта", style: .default) { [weak self] _ in
                 self?.addCraftIngredients(gift, title: "Champagne", prefix: "glassgram-seasonal-champagne-", idBase: -915300)
             })
+            if let custom { menu.addAction(self.recipeAction(custom, gift: gift)) }
             menu.addAction(UIAlertAction(title: "Отмена", style: .cancel))
             self.present(menu, animated: true)
             return
@@ -183,9 +186,15 @@ final class GlassgramStarsCatalogController: UITableViewController {
             tableView.reloadRows(at: [indexPath], with: .none)
         }
     }
-    private func addCraftIngredients(_ gift: StarGift.Gift, title: String, prefix: String, idBase: Int64) {
+    private func recipeAction(_ recipe: GlassgramGiftRecipe, gift: StarGift.Gift) -> UIAlertAction {
+        return UIAlertAction(title: "Добавить для «\(recipe.modelName)» (\(recipe.count))", style: .default) { [weak self] _ in
+            self?.addCraftIngredients(gift, title: recipe.giftName, prefix: recipe.ingredientPrefix, idBase: recipe.mediaId - 16, count: recipe.count)
+        }
+    }
+
+    private func addCraftIngredients(_ gift: StarGift.Gift, title: String, prefix: String, idBase: Int64, count: Int = 4) {
         guard let current = self.collection() else { return }
-        let missing = (1...4).filter { index in
+        let missing = (1...count).filter { index in
             !current.contains { $0.slug == prefix + String(index) }
         }
         let bottles = missing.map { index in
@@ -193,7 +202,7 @@ final class GlassgramStarsCatalogController: UITableViewController {
                 id: idBase - Int64(index), giftId: gift.id, title: title,
                 number: Int32(index), slug: prefix + String(index), owner: nil,
                 attributes: [.model(name: title, file: gift.file, rarity: .rare, crafted: false)],
-                availability: .init(issued: 4, total: 4), giftAddress: nil, resellAmounts: nil,
+                availability: .init(issued: Int32(count), total: Int32(count)), giftAddress: nil, resellAmounts: nil,
                 resellForTonOnly: false, releasedBy: gift.releasedBy, valueAmount: nil, valueCurrency: nil,
                 valueUsdAmount: nil, flags: [], themePeerId: nil, peerColor: nil, hostPeerId: nil,
                 minOfferStars: nil, craftChancePermille: 220

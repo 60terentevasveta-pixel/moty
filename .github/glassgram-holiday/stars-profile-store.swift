@@ -207,8 +207,21 @@ extension GlassgramLocalStarGiftStore {
         }
     }
 
-    public static func hasCustomUpgrade(_ gift: StarGift.Gift) -> Bool {
+    public static func hasCustomUpgrade(_ gift: StarGift.Gift, accountId: EnginePeer.Id? = nil) -> Bool {
+        if let accountId, GlassgramGiftRecipe.recipe(.upgrade, giftId: gift.id, accountId: accountId) != nil { return true }
         return self.isCustomHeart(gift) || self.isChristmasBox(gift) || self.isChampagne(gift) || self.isTelegramPin(gift) || self.isIceCreamSundae(gift)
+    }
+
+    public static func archivedIceCreamSundae(account: Account) -> StarGift.Gift? {
+        guard let url = Bundle.main.url(forResource: "GlassgramIceCreamSundae", withExtension: "tgs"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        let file = GlassgramLocalStarGiftStore.heartMedia(account: account, data: data, name: url.lastPathComponent, ext: "tgs", id: -915376)
+        return StarGift.Gift(
+            id: GlassgramLocalStarGiftStore.iceCreamSundaeId, title: "Ice Cream Sundae", file: file, price: 150, convertStars: 128,
+            availability: .init(remains: 0, total: 250_000, resale: 0, minResaleStars: nil), soldOut: nil, flags: [],
+            upgradeStars: nil, releasedBy: nil, perUserLimit: nil, lockedUntilDate: nil, auctionSlug: nil,
+            auctionGiftsPerRound: nil, auctionStartDate: nil, upgradeVariantsCount: nil, background: nil
+        )
     }
 
     public static let iceCreamSundaeId: Int64 = 5897607679345427347
@@ -228,7 +241,7 @@ extension GlassgramLocalStarGiftStore {
         attributes: [StarGift.UniqueGift.Attribute]
     ) -> ProfileGiftsContext.State.StarGift? {
         let regular = self.gifts(peerId: peerId, accountId: accountId)
-        guard regular.contains(where: { $0.id == gift.id }), (gift.upgradeStars != nil || self.hasCustomUpgrade(gift)) else { return nil }
+        guard regular.contains(where: { $0.id == gift.id }), (gift.upgradeStars != nil || self.hasCustomUpgrade(gift, accountId: accountId)) else { return nil }
 
         let models = attributes.filter {
             if case let .model(_, _, _, crafted) = $0 { return !crafted }
@@ -249,7 +262,8 @@ extension GlassgramLocalStarGiftStore {
         let isHeart = self.isCustomHeart(gift)
         let isPin = self.isTelegramPin(gift)
         let isSundae = self.isIceCreamSundae(gift)
-        let fixedNumber: Int32? = isSundae ? 1000 : (isHeart ? 1 : (self.isChampagne(gift) ? 2927 : nil))
+        let usesRecipe = GlassgramGiftRecipe.recipe(.upgrade, giftId: gift.id, accountId: accountId) != nil
+        let fixedNumber: Int32? = usesRecipe ? nil : (isSundae ? 1000 : (isHeart ? 1 : (self.isChampagne(gift) ? 2927 : nil)))
         let upperBound = isSundae ? 250_000 : (fixedNumber != nil ? 500_000 : max(1, gift.availability?.total ?? 10_000))
         if fixedNumber == nil, usedNumbers.filter({ (1...upperBound).contains($0) }).count >= Int(upperBound) {
             return nil
@@ -272,7 +286,10 @@ extension GlassgramLocalStarGiftStore {
         }
         var issued: Int32 = isHeart ? 1 : 0
         let slugPrefix: String
-        if isSundae {
+        if usesRecipe {
+            issued = max(number, previousEdition.filter { $0.slug.hasPrefix("glassgram-upgrade-recipe-") }.map { $0.availability.issued }.max() ?? 0)
+            slugPrefix = "glassgram-upgrade-recipe-"
+        } else if isSundae {
             issued = number
             slugPrefix = "glassgram-upgrade-sundae-"
         } else if isPin {

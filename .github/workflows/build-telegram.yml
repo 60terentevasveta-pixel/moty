@@ -1034,6 +1034,7 @@ jobs:
               var openDemoStars: (() -> Void)?
               var openRocketGiftPicker: ((UIViewController) -> Void)?
               var openVideoCirclePicker: ((UIViewController) -> Void)?
+              var openGiftRecipes: (() -> Void)?
               var streakRecordingKey: String? { self.streakDaysKey.map { String($0.dropLast(".days".count)) + ".recording" } }
               private let figureResultKey = "glassgram.craft.figureResult"
               private var hasCraftSettings: Bool { return __GLASSGRAM_CRAFT_ENABLED__ }
@@ -1043,6 +1044,7 @@ jobs:
               private var videoCircleRow: Int { self.rocketGiftRow + (self.openRocketGiftPicker == nil ? 0 : 1) }
               private var treeSettingsRow: Int { self.videoCircleRow + (self.openVideoCirclePicker == nil ? 0 : 1) }
               private var hasProfileTree: Bool { return __GLASSGRAM_PROFILE_TREE_ENABLED__ }
+              private var recipesRow: Int { self.treeSettingsRow + (self.hasProfileTree ? 2 : 0) }
               var settingsAccentColor: UIColor = .systemBlue
 
               private struct SettingsSection {
@@ -1075,6 +1077,7 @@ jobs:
                       sections.append(SettingsSection(title: "Серия", rows: chatRows, footer: footer))
                   }
                   var gifts = self.hasCraftSettings ? [2, self.receiptSnowRow, self.receiptSnowRow + 1] : []
+                  if self.openGiftRecipes != nil { gifts.insert(self.recipesRow, at: 0) }
                   if self.openRocketGiftPicker != nil { gifts.append(self.rocketGiftRow) }
                   if !gifts.isEmpty { sections.append(SettingsSection(title: "Подарки", rows: gifts)) }
                   if self.hasProfileTree {
@@ -1119,6 +1122,7 @@ jobs:
                   if let icon = self.settingIcons[row] { return icon }
                   let item: (String, UIColor)
                   switch row {
+                  case self.recipesRow where self.openGiftRecipes != nil: item = ("slider.horizontal.3", .systemIndigo)
                   case 0: item = ("checkmark.seal.fill", .systemBlue)
                   case 1: item = ("circle.fill", .systemGreen)
                   case self.treeSettingsRow where self.hasProfileTree: item = ("tree.fill", .systemGreen)
@@ -1167,6 +1171,12 @@ jobs:
               }
 
               private func configureSetting(_ cell: UITableViewCell, row: Int) {
+                  if row == self.recipesRow && self.openGiftRecipes != nil {
+                      cell.textLabel?.text = "Рецепты подарков"
+                      cell.accessoryType = .disclosureIndicator
+                      cell.selectionStyle = .default
+                      return
+                  }
                   if self.hasProfileTree && row >= self.treeSettingsRow {
                       let isTree = row == self.treeSettingsRow
                       let toggle = UISwitch()
@@ -1283,6 +1293,11 @@ jobs:
               }
               override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
                   let row = self.sections[indexPath.section].rows[indexPath.row]
+                  if row == self.recipesRow, let openGiftRecipes = self.openGiftRecipes {
+                      tableView.deselectRow(at: indexPath, animated: true)
+                      openGiftRecipes()
+                      return
+                  }
                   if row == self.videoCircleRow, let openVideoCirclePicker = self.openVideoCirclePicker {
                       tableView.deselectRow(at: indexPath, animated: true)
                       openVideoCirclePicker(self)
@@ -1447,6 +1462,7 @@ jobs:
                   __GLASSGRAM_DEMO_STARS_ACTION__
                   __GLASSGRAM_ROCKET_GIFT_ACTION__
                   __GLASSGRAM_VIDEO_CIRCLE_ACTION__
+                  __GLASSGRAM_GIFT_RECIPES_ACTION__
                   navigationController?.pushViewController(screen, animated: true)
               }
           '''
@@ -1469,6 +1485,10 @@ jobs:
               open_method = open_method.replace("__GLASSGRAM_VIDEO_CIRCLE_ACTION__", "screen.openVideoCirclePicker = { GlassgramVideoCircleAppearance.presentPicker(from: $0) }")
           else:
               open_method = open_method.replace("        __GLASSGRAM_VIDEO_CIRCLE_ACTION__\n", "")
+          if Path("submodules/TelegramUI/Sources/GlassgramGiftRecipesController.swift").is_file():
+              open_method = open_method.replace("__GLASSGRAM_GIFT_RECIPES_ACTION__", "screen.openGiftRecipes = { [weak screen, context = self.context] in screen?.navigationController?.pushViewController(GlassgramGiftRecipesController(context: context), animated: true) }")
+          else:
+              open_method = open_method.replace("        __GLASSGRAM_GIFT_RECIPES_ACTION__\n", "")
           assert panel.count(close_method) == 1, 'Не найдена точка вставки настроек'
           panel = panel.replace(close_method, open_method, 1)
           nft_scenario_old = '                    self.glassgramInsertScenarioMessage(message.text, fromMe: false)'

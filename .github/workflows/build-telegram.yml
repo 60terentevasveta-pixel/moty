@@ -1043,28 +1043,132 @@ jobs:
               private var videoCircleRow: Int { self.rocketGiftRow + (self.openRocketGiftPicker == nil ? 0 : 1) }
               private var treeSettingsRow: Int { self.videoCircleRow + (self.openVideoCirclePicker == nil ? 0 : 1) }
               private var hasProfileTree: Bool { return __GLASSGRAM_PROFILE_TREE_ENABLED__ }
+              var settingsAccentColor: UIColor = .systemBlue
+
+              private struct SettingsSection {
+                  let title: String
+                  var rows: [Int]
+                  var footer: String? = nil
+              }
+
+              private final class SettingsCell: UITableViewCell {
+                  override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+                      super.init(style: .value1, reuseIdentifier: reuseIdentifier)
+                      self.textLabel?.font = .preferredFont(forTextStyle: .body)
+                      self.textLabel?.adjustsFontForContentSizeCategory = true
+                      self.textLabel?.numberOfLines = 0
+                      self.detailTextLabel?.font = .preferredFont(forTextStyle: .subheadline)
+                      self.detailTextLabel?.adjustsFontForContentSizeCategory = true
+                      self.detailTextLabel?.textColor = .secondaryLabel
+                  }
+
+                  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+              }
+
+              private var sections: [SettingsSection] {
+                  var sections = [SettingsSection(title: "Личные чаты", rows: [0, 1])]
+                  if self.hasCraftSettings {
+                      let chatRows = Array(3 ..< self.receiptSnowRow)
+                      let footer = self.streakDaysKey == nil
+                          ? "Видимость огонька и утки действует во всех личных чатах."
+                          : "Видимость огонька и утки действует во всех личных чатах. Число дней, режим записи и оформление утки сохраняются для этого чата."
+                      sections.append(SettingsSection(title: "Серия", rows: chatRows, footer: footer))
+                  }
+                  var gifts = self.hasCraftSettings ? [2, self.receiptSnowRow, self.receiptSnowRow + 1] : []
+                  if self.openRocketGiftPicker != nil { gifts.append(self.rocketGiftRow) }
+                  if !gifts.isEmpty { sections.append(SettingsSection(title: "Подарки", rows: gifts)) }
+                  if self.hasProfileTree {
+                      sections.append(SettingsSection(title: "Профиль", rows: [self.treeSettingsRow, self.treeSettingsRow + 1]))
+                  }
+                  if self.openVideoCirclePicker != nil {
+                      sections.append(SettingsSection(title: "Видео", rows: [self.videoCircleRow]))
+                  }
+                  if self.openDemoStars != nil {
+                      sections.append(SettingsSection(title: "Демо", rows: [self.demoStarsRow]))
+                  }
+                  return sections
+              }
+
               override func viewDidLoad() {
                   super.viewDidLoad()
-                  title = "Настройки Glassgram"
-                  tableView.register(UITableViewCell.self, forCellReuseIdentifier: "headerSetting")
-                  tableView.tableFooterView = UIView()
+                  self.title = "Настройки Glassgram"
+                  self.view.tintColor = self.settingsAccentColor
+                  self.tableView.register(SettingsCell.self, forCellReuseIdentifier: "headerSetting")
+                  self.tableView.rowHeight = UITableView.automaticDimension
+                  self.tableView.estimatedRowHeight = 48
+                  self.tableView.tableFooterView = UIView()
               }
-              override func numberOfSections(in tableView: UITableView) -> Int { 1 }
+
+              override func numberOfSections(in tableView: UITableView) -> Int { self.sections.count }
+
               override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-                  return self.treeSettingsRow + (self.hasProfileTree ? 2 : 0)
+                  return self.sections[section].rows.count
               }
+
+              override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+                  return self.sections[section].title
+              }
+
               override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-                  if self.streakDaysKey != nil {
-                      return "Видимость огонька и утки действует во всех личных чатах. Число дней, режим записи и оформление утки сохраняются для этого чата."
-                  }
-                  return "Параметры действуют во всех личных чатах на этом устройстве."
+                  return self.sections[section].footer
               }
+
+              private var settingIcons: [Int: UIImage] = [:]
+
+              private func icon(for row: Int) -> UIImage? {
+                  if let icon = self.settingIcons[row] { return icon }
+                  let item: (String, UIColor)
+                  switch row {
+                  case 0: item = ("checkmark.seal.fill", .systemBlue)
+                  case 1: item = ("circle.fill", .systemGreen)
+                  case self.treeSettingsRow where self.hasProfileTree: item = ("tree.fill", .systemGreen)
+                  case self.treeSettingsRow + 1 where self.hasProfileTree: item = ("eye.slash.fill", .systemGray)
+                  case self.videoCircleRow where self.openVideoCirclePicker != nil: item = ("video.fill", .systemPurple)
+                  case self.rocketGiftRow where self.openRocketGiftPicker != nil: item = ("gift.fill", .systemPink)
+                  case self.demoStarsRow where self.openDemoStars != nil: item = ("star.fill", .systemOrange)
+                  case 2: item = ("hammer.fill", .systemIndigo)
+                  case self.receiptSnowRow where self.hasCraftSettings: item = ("snowflake", .systemTeal)
+                  case self.receiptSnowRow + 1 where self.hasCraftSettings: item = ("gift.fill", .systemBlue)
+                  case 3: item = ("flame.fill", .systemOrange)
+                  case 4: item = ("sparkles", .systemPurple)
+                  case 5: item = ("flame", .systemRed)
+                  case 6: item = ("eye.fill", .systemYellow)
+                  case 7: item = ("calendar", .systemBlue)
+                  case 8: item = ("paintbrush.fill", .systemPink)
+                  case 9: item = ("record.circle", .systemRed)
+                  default: return nil
+                  }
+                  let configuration = UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+                  let glyph = UIImage(systemName: item.0, withConfiguration: configuration)?.withTintColor(.white, renderingMode: .alwaysOriginal)
+                  let icon = UIGraphicsImageRenderer(size: CGSize(width: 29, height: 29)).image { _ in
+                      item.1.setFill()
+                      UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: 29, height: 29), cornerRadius: 7).fill()
+                      if let glyph {
+                          glyph.draw(at: CGPoint(x: (29 - glyph.size.width) / 2, y: (29 - glyph.size.height) / 2))
+                      }
+                  }.withRenderingMode(.alwaysOriginal)
+                  self.settingIcons[row] = icon
+                  return icon
+              }
+
               override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+                  let row = self.sections[indexPath.section].rows[indexPath.row]
                   let cell = tableView.dequeueReusableCell(withIdentifier: "headerSetting", for: indexPath)
+                  cell.imageView?.image = self.icon(for: row)
+                  cell.detailTextLabel?.text = nil
                   cell.accessoryView = nil
                   cell.accessoryType = .none
-                  if self.hasProfileTree && indexPath.row >= self.treeSettingsRow {
-                      let isTree = indexPath.row == self.treeSettingsRow
+                  self.configureSetting(cell, row: row)
+                  if let toggle = cell.accessoryView as? UISwitch {
+                      toggle.onTintColor = self.settingsAccentColor
+                      toggle.accessibilityLabel = cell.textLabel?.text
+                  }
+                  return cell
+              }
+
+              private func configureSetting(_ cell: UITableViewCell, row: Int) {
+                  if self.hasProfileTree && row >= self.treeSettingsRow {
+                      let isTree = row == self.treeSettingsRow
                       let toggle = UISwitch()
                       toggle.tag = isTree ? 0 : 1
                       let defaults = UserDefaults.standard
@@ -1073,98 +1177,101 @@ jobs:
                       cell.textLabel?.text = isTree ? "Ёлки в профилях" : "Скрыть «Добавить подарки»"
                       cell.accessoryView = toggle
                       cell.selectionStyle = .none
-                      return cell
+                      return
                   }
-                  if self.openVideoCirclePicker != nil && indexPath.row == self.videoCircleRow {
+                  if self.openVideoCirclePicker != nil && row == self.videoCircleRow {
                       cell.textLabel?.text = "Форма видеокружка"
                       cell.accessoryType = .disclosureIndicator
                       cell.selectionStyle = .default
-                      return cell
+                      return
                   }
-                  if self.openRocketGiftPicker != nil && indexPath.row == self.rocketGiftRow {
+                  if self.openRocketGiftPicker != nil && row == self.rocketGiftRow {
                       cell.textLabel?.text = "Вместо ракеты"
                       cell.accessoryType = .disclosureIndicator
                       cell.selectionStyle = .default
-                      return cell
+                      return
                   }
-                  if self.openDemoStars != nil && indexPath.row == self.demoStarsRow {
+                  if self.openDemoStars != nil && row == self.demoStarsRow {
                       cell.textLabel?.text = "Демо-звёзды"
                       cell.accessoryType = .disclosureIndicator
                       cell.selectionStyle = .default
-                      return cell
+                      return
                   }
-                  if self.hasCraftSettings && indexPath.row == self.receiptSnowRow + 1 {
+                  if self.hasCraftSettings && row == self.receiptSnowRow + 1 {
                       let toggle = UISwitch()
                       toggle.isOn = UserDefaults.standard.object(forKey: "glassgram.gift.winterModels") as? Bool ?? true
                       toggle.addTarget(self, action: #selector(self.winterGiftModelsToggled(_:)), for: .valueChanged)
                       cell.textLabel?.text = "Зимние модели подарков"
                       cell.accessoryView = toggle
                       cell.selectionStyle = .none
-                      return cell
+                      return
                   }
-                  if self.hasCraftSettings && indexPath.row == self.receiptSnowRow {
+                  if self.hasCraftSettings && row == self.receiptSnowRow {
                       let toggle = UISwitch()
                       toggle.isOn = UserDefaults.standard.object(forKey: "glassgram.gift.receiptSnow") as? Bool ?? true
                       toggle.addTarget(self, action: #selector(self.receiptSnowToggled(_:)), for: .valueChanged)
                       cell.textLabel?.text = "Снежинки при получении подарка"
                       cell.accessoryView = toggle
                       cell.selectionStyle = .none
-                      return cell
+                      return
                   }
-                  if indexPath.row >= 3 {
+                  if row >= 3 {
                       let defaults = UserDefaults.standard
-                      if indexPath.row == 3 {
+                      if row == 3 {
                           let toggle = UISwitch()
                           toggle.isOn = defaults.bool(forKey: "glassgram.streak.enabled")
                           toggle.addTarget(self, action: #selector(self.streakToggled(_:)), for: .valueChanged)
                           cell.textLabel?.text = "Показывать серийку"
                           cell.accessoryView = toggle
                           cell.selectionStyle = .none
-                      } else if indexPath.row == 4 {
+                      } else if row == 4 {
                           let toggle = UISwitch()
                           toggle.isOn = defaults.object(forKey: "glassgram.streak.celebration") as? Bool ?? true
                           toggle.addTarget(self, action: #selector(self.streakCelebrationToggled(_:)), for: .valueChanged)
                           cell.textLabel?.text = "Анимация нового цвета"
                           cell.accessoryView = toggle
                           cell.selectionStyle = .none
-                      } else if indexPath.row == 5 || indexPath.row == 6 {
+                      } else if row == 5 || row == 6 {
                           let toggle = UISwitch()
-                          toggle.tag = indexPath.row
-                          let key = indexPath.row == 5 ? "glassgram.streak.showFlame" : "glassgram.streak.showDuck"
+                          toggle.tag = row
+                          let key = row == 5 ? "glassgram.streak.showFlame" : "glassgram.streak.showDuck"
                           toggle.isOn = defaults.object(forKey: key) as? Bool ?? true
                           toggle.addTarget(self, action: #selector(self.streakVisibilityToggled(_:)), for: .valueChanged)
-                          cell.textLabel?.text = indexPath.row == 5 ? "Показывать огонёк" : "Показывать утку"
+                          cell.textLabel?.text = row == 5 ? "Показывать огонёк" : "Показывать утку"
                           cell.accessoryView = toggle
                           cell.selectionStyle = .none
-                      } else if indexPath.row == 8 {
+                      } else if row == 8 {
                           cell.textLabel?.text = "Утка и оформление чата"
                           cell.accessoryType = .disclosureIndicator
                           cell.selectionStyle = .default
-                      } else if indexPath.row == 9 {
+                      } else if row == 9 {
                           let recording = self.streakRecordingKey.flatMap { GlassgramStreakRecording.load(key: $0) }
-                          cell.textLabel?.text = recording.map { $0.armed ? "Запись · ждёт сообщения" : "Запись · повторить" } ?? "Серия для записи"
+                          cell.textLabel?.text = "Серия для записи"
+                          cell.detailTextLabel?.text = recording.map { $0.armed ? "Ждёт сообщения" : "Повторить" }
                           cell.accessoryType = .disclosureIndicator
                           cell.selectionStyle = .default
                       } else {
                           let value = defaults.object(forKey: self.streakDaysKey ?? "") as? Int
-                          cell.textLabel?.text = value.map { "Число дней · " + String($0) } ?? "Число дней · Авто"
+                          cell.textLabel?.text = "Число дней"
+                          cell.detailTextLabel?.text = value.map { String($0) } ?? "Авто"
                           cell.accessoryType = .disclosureIndicator
                           cell.selectionStyle = .default
                       }
-                      return cell
+                      return
                   }
-                  if indexPath.row == 2 {
+                  if row == 2 {
                       let value = UserDefaults.standard.string(forKey: self.figureResultKey)
                       let model = value == "candle" ? "Candle Durov" : value == "pepe" ? "Durov Pepes" : (value == "redo" ? "Redo" : "Dressed Up")
-                      cell.textLabel?.text = "Крафт Durov Figure · " + model
+                      cell.textLabel?.text = "Крафт Durov Figure"
+                      cell.detailTextLabel?.text = model
                       cell.accessoryType = .disclosureIndicator
                       cell.selectionStyle = .default
-                      return cell
+                      return
                   }
                   let toggle = UISwitch()
-                  toggle.tag = indexPath.row
+                  toggle.tag = row
                   toggle.addTarget(self, action: #selector(self.valueChanged(_:)), for: .valueChanged)
-                  if indexPath.row == 0 {
+                  if row == 0 {
                       cell.textLabel?.text = "Верификация Major"
                       toggle.isOn = UserDefaults.standard.bool(forKey: majorKey)
                   } else {
@@ -1173,35 +1280,35 @@ jobs:
                   }
                   cell.accessoryView = toggle
                   cell.selectionStyle = .none
-                  return cell
               }
               override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-                  if indexPath.row == self.videoCircleRow, let openVideoCirclePicker = self.openVideoCirclePicker {
+                  let row = self.sections[indexPath.section].rows[indexPath.row]
+                  if row == self.videoCircleRow, let openVideoCirclePicker = self.openVideoCirclePicker {
                       tableView.deselectRow(at: indexPath, animated: true)
                       openVideoCirclePicker(self)
                       return
                   }
-                  if indexPath.row == self.rocketGiftRow, let openRocketGiftPicker = self.openRocketGiftPicker {
+                  if row == self.rocketGiftRow, let openRocketGiftPicker = self.openRocketGiftPicker {
                       tableView.deselectRow(at: indexPath, animated: true)
                       openRocketGiftPicker(self)
                       return
                   }
-                  if indexPath.row == self.demoStarsRow, let openDemoStars = self.openDemoStars {
+                  if row == self.demoStarsRow, let openDemoStars = self.openDemoStars {
                       tableView.deselectRow(at: indexPath, animated: true)
                       openDemoStars()
                       return
                   }
-                  if indexPath.row == 9, let key = self.streakRecordingKey {
+                  if row == 9, let key = self.streakRecordingKey {
                       tableView.deselectRow(at: indexPath, animated: true)
                       self.chooseStreakRecording(key: key)
                       return
                   }
-                  if indexPath.row == 8 {
+                  if row == 8 {
                       tableView.deselectRow(at: indexPath, animated: true)
                       self.streakDuckSettings?(self)
                       return
                   }
-                  if indexPath.row == 7, let streakDaysKey = self.streakDaysKey {
+                  if row == 7, let streakDaysKey = self.streakDaysKey {
                       tableView.deselectRow(at: indexPath, animated: true)
                       let picker = UIAlertController(title: "Число дней серии", message: nil, preferredStyle: .alert)
                       picker.addTextField { field in
@@ -1224,7 +1331,7 @@ jobs:
                       self.present(picker, animated: true)
                       return
                   }
-                  guard indexPath.row == 2 else { return }
+                  guard row == 2 else { return }
                   tableView.deselectRow(at: indexPath, animated: true)
                   let picker = UIAlertController(title: "Результат крафта Durov Figure", message: "Для Dressed Up нужны лонгслив и кроссовки. Для Redo нужны Resistance Dog и кроссовки. Для Durov Pepes нужны Plush Pepe и Light Sword #79292. Для Candle Durov нужна Eternal Candle.", preferredStyle: .alert)
                   for (title, value) in [("Dressed Up", "dressedUp"), ("Redo", "redo"), ("Durov Pepes", "pepe"), ("Candle Durov", "candle")] {
@@ -1332,6 +1439,9 @@ jobs:
           open_method = close_method + '''
               @objc private func openHeaderSettings() {
                   let screen = GlassgramHeaderSettingsController(style: .insetGrouped)
+                  let theme = self.context.sharedContext.currentPresentationData.with { $0.theme }
+                  screen.settingsAccentColor = theme.list.itemAccentColor
+                  screen.overrideUserInterfaceStyle = theme.overallDarkAppearance ? .dark : .light
                   screen.streakDaysKey = self.streakDaysKey
                   screen.streakDuckSettings = self.streakDuckSettings
                   __GLASSGRAM_DEMO_STARS_ACTION__

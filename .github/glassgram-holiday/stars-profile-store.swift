@@ -190,6 +190,12 @@ extension GlassgramLocalStarGiftStore {
     }
 
     public static let winterBearIngredientPrefix = "glassgram-seasonal-regular-bear-"
+    public static let sundaeIngredientPrefix = "glassgram-seasonal-sundae-"
+    public static let sundaeCraftPrefix = "glassgram-craft-sundae-"
+
+    public static func fourGiftCraftIngredientPrefix(_ slug: String) -> String? {
+        return [self.winterBearIngredientPrefix, self.sundaeIngredientPrefix].first { slug.hasPrefix($0) }
+    }
 
     public static func isRegularBear(_ gift: StarGift.Gift) -> Bool {
         return gift.id == 5170233102089322756 && gift.price == 15

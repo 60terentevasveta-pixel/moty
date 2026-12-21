@@ -134,6 +134,21 @@ final class GlassgramStarsCatalogController: UITableViewController {
             return
         }
         let gift = self.gifts[indexPath.row - self.bears.count]
+        if GlassgramLocalStarGiftStore.isIceCreamSundae(gift) {
+            let menu = UIAlertController(title: "Ice Cream Sundae", message: nil, preferredStyle: .alert)
+            menu.addAction(UIAlertAction(title: "Добавить для улучшения", style: .default) { [weak self] _ in
+                guard let self else { return }
+                if GlassgramLocalStarGiftStore.add(gift, peerId: self.peerId, accountId: self.context.account.peerId) {
+                    self.tableView.reloadData()
+                }
+            })
+            menu.addAction(UIAlertAction(title: "Добавить 4 мороженых для крафта", style: .default) { [weak self] _ in
+                self?.addCraftIngredients(gift, title: "Ice Cream Sundae", prefix: GlassgramLocalStarGiftStore.sundaeIngredientPrefix, idBase: -915380)
+            })
+            menu.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+            self.present(menu, animated: true)
+            return
+        }
         if GlassgramLocalStarGiftStore.isRegularBear(gift) {
             let menu = UIAlertController(title: "Мишка за 15 звёзд", message: nil, preferredStyle: .alert)
             menu.addAction(UIAlertAction(title: "Добавить одного мишку", style: .default) { [weak self] _ in

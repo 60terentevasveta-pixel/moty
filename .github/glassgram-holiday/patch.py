@@ -1137,7 +1137,7 @@ replace(
 )
 replace(
     "                    if arguments.canUpgrade || arguments.upgradeStars != nil || arguments.prepaidUpgradeHash != nil {",
-    """                    let isLocalHeart = arguments.reference == nil && GlassgramLocalStarGiftStore.hasCustomUpgrade(gift, accountId: component.context.account.peerId)
+    """                    let isLocalHeart = arguments.reference == nil && GlassgramLocalStarGiftStore.hasCustomUpgrade(gift, accountId: context.account.peerId)
                     if !isLocalHeart && (arguments.canUpgrade || arguments.upgradeStars != nil || arguments.prepaidUpgradeHash != nil) {"""
 )
 replace(

@@ -2,7 +2,6 @@ import UIKit
 import AccountContext
 import GZip
 import EmojiTextAttachmentView
-import Postbox
 import SwiftSignalKit
 import TelegramCore
 import TextFormat
@@ -331,7 +330,7 @@ private func glassgramIsRecipeSticker(_ data: Data) -> Bool {
 private final class GlassgramRecipePackList: UITableViewController {
     private let context: AccountContext
     private let select: (Data) -> Void
-    private var packs: [StickerPackCollectionInfo] = []
+    private var packs: [(title: String, reference: StickerPackReference)] = []
     private var packsDisposable: Disposable?
 
     init(context: AccountContext, select: @escaping (Data) -> Void) {
@@ -346,13 +345,10 @@ private final class GlassgramRecipePackList: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         self.title = "Наборы Telegram"
-        self.packsDisposable = (self.context.account.postbox.itemCollectionsView(
-            orderedItemListCollectionIds: [],
-            namespaces: [Namespaces.ItemCollection.CloudStickerPacks, Namespaces.ItemCollection.CloudEmojiPacks],
-            aroundIndex: nil, count: 1
-        ) |> deliverOnMainQueue).start(next: { [weak self] view in
+        self.packsDisposable = (self.context.engine.stickers.glassgramRecipePacks()
+        |> deliverOnMainQueue).start(next: { [weak self] packs in
             guard let self else { return }
-            self.packs = view.collectionInfos.compactMap { $0.1 as? StickerPackCollectionInfo }
+            self.packs = packs
             self.tableView.reloadData()
         })
     }
@@ -371,8 +367,7 @@ private final class GlassgramRecipePackList: UITableViewController {
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         if indexPath.section == 1 {
-            let pack = self.packs[indexPath.row]
-            self.open(.id(id: pack.id.id, accessHash: pack.accessHash))
+            self.open(self.packs[indexPath.row].reference)
             return
         }
         let prompt = UIAlertController(title: "Ссылка на набор", message: "Подойдут ссылки t.me/addstickers и t.me/addemoji.", preferredStyle: .alert)

@@ -800,6 +800,29 @@ with source.open("a", encoding="utf-8") as file:
     file.write("\n" + (assets / "stars-profile-store.swift").read_text(encoding="utf-8-sig"))
     file.write("\n" + (assets / "gift-recipes-store.swift").read_text(encoding="utf-8"))
 shutil.copyfile(assets / "gift-recipes-ui.swift", checkout / "submodules/TelegramUI/Sources/GlassgramGiftRecipesController.swift")
+source = checkout / "submodules/TelegramCore/Sources/TelegramEngine/Stickers/TelegramEngineStickers.swift"
+text = source.read_text(encoding="utf-8")
+replace(
+    "        public func archivedStickerPacks(",
+    """        public func glassgramRecipePacks() -> Signal<[(title: String, reference: StickerPackReference)], NoError> {
+            return self.account.postbox.itemCollectionsView(
+                orderedItemListCollectionIds: [],
+                namespaces: [Namespaces.ItemCollection.CloudStickerPacks, Namespaces.ItemCollection.CloudEmojiPacks],
+                aroundIndex: nil,
+                count: 1
+            )
+            |> map { view -> [(title: String, reference: StickerPackReference)] in
+                return view.collectionInfos.compactMap { entry in
+                    guard let pack = entry.1 as? StickerPackCollectionInfo else { return nil }
+                    return (title: pack.title, reference: .id(id: pack.id.id, accessHash: pack.accessHash))
+                }
+            }
+        }
+
+        public func archivedStickerPacks("""
+)
+source.write_text(text, encoding="utf-8", newline="\n")
+
 (profile_sources / "GlassgramStarsCatalogController.swift").write_text(
     (assets / "stars-profile-catalog.swift").read_text(encoding="utf-8-sig"),
     encoding="utf-8", newline="\n"

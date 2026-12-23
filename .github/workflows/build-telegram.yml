@@ -67,6 +67,7 @@ jobs:
         if: inputs.holiday_preview
         run: |
           python3 glassgram-overlay/.github/glassgram-holiday/patch.py telegram glassgram-overlay/.github/glassgram-holiday
+          python3 glassgram-overlay/.github/glassgram-holiday/craft-motion-patch.py telegram
           python3 glassgram-overlay/.github/glassgram-holiday/video-circle-patch.py telegram glassgram-overlay/.github/glassgram-holiday
           python3 glassgram-overlay/.github/glassgram-holiday/profile-tree-patch.py telegram glassgram-overlay/.github/glassgram-holiday
           python3 glassgram-overlay/.github/glassgram-holiday/profile-tree-v2-patch.py telegram glassgram-overlay/.github/glassgram-holiday

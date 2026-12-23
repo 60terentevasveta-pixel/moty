@@ -67,7 +67,6 @@ jobs:
         if: inputs.holiday_preview
         run: |
           python3 glassgram-overlay/.github/glassgram-holiday/patch.py telegram glassgram-overlay/.github/glassgram-holiday
-          python3 glassgram-overlay/.github/glassgram-holiday/craft-motion-patch.py telegram
           python3 glassgram-overlay/.github/glassgram-holiday/video-circle-patch.py telegram glassgram-overlay/.github/glassgram-holiday
           python3 glassgram-overlay/.github/glassgram-holiday/profile-tree-patch.py telegram glassgram-overlay/.github/glassgram-holiday
           python3 glassgram-overlay/.github/glassgram-holiday/profile-tree-v2-patch.py telegram glassgram-overlay/.github/glassgram-holiday
@@ -1036,6 +1035,7 @@ jobs:
               var openRocketGiftPicker: ((UIViewController) -> Void)?
               var openVideoCirclePicker: ((UIViewController) -> Void)?
               var openGiftRecipes: (() -> Void)?
+              var openGiftAppearance: (() -> Void)?
               var streakRecordingKey: String? { self.streakDaysKey.map { String($0.dropLast(".days".count)) + ".recording" } }
               private let figureResultKey = "glassgram.craft.figureResult"
               private var hasCraftSettings: Bool { return __GLASSGRAM_CRAFT_ENABLED__ }
@@ -1095,11 +1095,13 @@ jobs:
 
               override func viewDidLoad() {
                   super.viewDidLoad()
-                  self.title = "Настройки Glassgram"
+                  self.title = "Настройки"
+                  self.navigationItem.largeTitleDisplayMode = .never
                   self.view.tintColor = self.settingsAccentColor
                   self.tableView.register(SettingsCell.self, forCellReuseIdentifier: "headerSetting")
                   self.tableView.rowHeight = UITableView.automaticDimension
-                  self.tableView.estimatedRowHeight = 48
+                  self.tableView.estimatedRowHeight = 44
+                  if #available(iOS 15.0, *) { self.tableView.sectionHeaderTopPadding = 3 }
                   self.tableView.tableFooterView = UIView()
               }
 
@@ -1209,12 +1211,9 @@ jobs:
                       return
                   }
                   if self.hasCraftSettings && row == self.receiptSnowRow + 1 {
-                      let toggle = UISwitch()
-                      toggle.isOn = UserDefaults.standard.object(forKey: "glassgram.gift.winterModels") as? Bool ?? true
-                      toggle.addTarget(self, action: #selector(self.winterGiftModelsToggled(_:)), for: .valueChanged)
-                      cell.textLabel?.text = "Зимние модели подарков"
-                      cell.accessoryView = toggle
-                      cell.selectionStyle = .none
+                      cell.textLabel?.text = "Вид подарков за звёзды"
+                      cell.accessoryType = .disclosureIndicator
+                      cell.selectionStyle = .default
                       return
                   }
                   if self.hasCraftSettings && row == self.receiptSnowRow {
@@ -1294,6 +1293,11 @@ jobs:
               }
               override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
                   let row = self.sections[indexPath.section].rows[indexPath.row]
+                  if row == self.receiptSnowRow + 1, let openGiftAppearance = self.openGiftAppearance {
+                      tableView.deselectRow(at: indexPath, animated: true)
+                      openGiftAppearance()
+                      return
+                  }
                   if row == self.recipesRow, let openGiftRecipes = self.openGiftRecipes {
                       tableView.deselectRow(at: indexPath, animated: true)
                       openGiftRecipes()
@@ -1425,9 +1429,6 @@ jobs:
               @objc private func receiptSnowToggled(_ sender: UISwitch) {
                   UserDefaults.standard.set(sender.isOn, forKey: "glassgram.gift.receiptSnow")
               }
-              @objc private func winterGiftModelsToggled(_ sender: UISwitch) {
-                  UserDefaults.standard.set(sender.isOn, forKey: "glassgram.gift.winterModels")
-              }
               @objc private func streakToggled(_ sender: UISwitch) {
                   UserDefaults.standard.set(sender.isOn, forKey: "glassgram.streak.enabled")
                   NotificationCenter.default.post(name: Notification.Name("GlassgramStreakSettingsChanged"), object: nil)
@@ -1454,6 +1455,10 @@ jobs:
           close_method = '    @objc private func close() { dismiss(animated: true) }\n'
           open_method = close_method + '''
               @objc private func openHeaderSettings() {
+                  self.navigationController?.pushViewController(self.makeHeaderSettings(), animated: true)
+              }
+
+              func makeHeaderSettings() -> GlassgramHeaderSettingsController {
                   let screen = GlassgramHeaderSettingsController(style: .insetGrouped)
                   let theme = self.context.sharedContext.currentPresentationData.with { $0.theme }
                   screen.settingsAccentColor = theme.list.itemAccentColor
@@ -1464,7 +1469,7 @@ jobs:
                   __GLASSGRAM_ROCKET_GIFT_ACTION__
                   __GLASSGRAM_VIDEO_CIRCLE_ACTION__
                   __GLASSGRAM_GIFT_RECIPES_ACTION__
-                  navigationController?.pushViewController(screen, animated: true)
+                  return screen
               }
           '''
           demo_stars_action = '''
@@ -1487,7 +1492,7 @@ jobs:
           else:
               open_method = open_method.replace("        __GLASSGRAM_VIDEO_CIRCLE_ACTION__\n", "")
           if Path("submodules/TelegramUI/Sources/GlassgramGiftRecipesController.swift").is_file():
-              open_method = open_method.replace("__GLASSGRAM_GIFT_RECIPES_ACTION__", "screen.openGiftRecipes = { [weak screen, context = self.context] in screen?.navigationController?.pushViewController(GlassgramGiftRecipesController(context: context), animated: true) }")
+              open_method = open_method.replace("__GLASSGRAM_GIFT_RECIPES_ACTION__", "screen.openGiftRecipes = { [weak screen, context = self.context] in screen?.navigationController?.pushViewController(GlassgramGiftRecipesController(context: context), animated: true) }\n        screen.openGiftAppearance = { [weak screen, context = self.context] in screen?.navigationController?.pushViewController(GlassgramGiftAppearanceController(context: context), animated: true) }")
           else:
               open_method = open_method.replace("        __GLASSGRAM_GIFT_RECIPES_ACTION__\n", "")
           assert panel.count(close_method) == 1, 'Не найдена точка вставки настроек'
@@ -1897,13 +1902,32 @@ jobs:
           )
           scenario_panel_replace('message.imageData == nil ? message.text :', 'message.imageData == nil ? glassgramEditorText(message.text).string :')
           scenario_panel_replace('    @objc private func addMessage() {', scenario_emoji_picker + '\n    @objc private func addMessage() {')
+          scenario_panel_replace('title = "Студия сценариев"', 'title = "Сценарии"')
+          scenario_panel_replace('        navigationItem.prompt = "Локальный показ · сообщения не отправляются"', '        navigationItem.largeTitleDisplayMode = .never\n        tableView.estimatedRowHeight = 46\n        if #available(iOS 15.0, *) { tableView.sectionHeaderTopPadding = 3 }')
+          scenario_panel_replace('title = "Редактор диалога"', 'title = "Диалог"\n        navigationItem.largeTitleDisplayMode = .never\n        tableView.estimatedRowHeight = 46\n        if #available(iOS 15.0, *) { tableView.sectionHeaderTopPadding = 3 }')
+          scenario_panel_replace('        navigationItem.leftBarButtonItem = UIBarButtonItem(title: "Контакт", style: .plain, target: self, action: #selector(editContact))\n', '')
+          scenario_panel_replace('        onPlay(scenario)\n        dismiss(animated: true)', '        let play = self.onPlay\n        let scenario = self.scenario\n        dismiss(animated: true) { play(scenario) }')
+          scenario_panel_replace('Задержка перед сообщением: ', 'Пауза ')
           panel += '\n' + scenario_emoji_helpers
           editor_launch = 'GlassgramScenarioListController(onPlay:'
           assert methods.count(editor_launch) == 1
           methods = methods.replace(editor_launch, 'GlassgramScenarioListController(context: self.context, onPlay:', 1)
+          methods = methods.replace('private func glassgramPlayScenario(', 'func glassgramPlayScenario(', 1)
           panel_path = 'submodules/TelegramUI/Sources/GlassgramPanel.swift'
           with open(panel_path, 'w', encoding='utf-8') as f:
               f.write(panel)
+          tab_source = Path("../glassgram-overlay/.github/glassgram-holiday/glassgram-tab.swift")
+          if tab_source.is_file():
+              root_path = Path("submodules/TelegramUI/Sources/TelegramRootController.swift")
+              root_source = root_path.read_text(encoding="utf-8")
+              def replace_root(old, new):
+                  global root_source
+                  assert root_source.count(old) == 1, old
+                  root_source = root_source.replace(old, new, 1)
+              replace_root("    public var rootTabController: TabBarController?", "    private var glassgramTabController: GlassgramTabController?\n    public var rootTabController: TabBarController?")
+              replace_root("        controllers.append(accountSettingsController)", "        let glassgramTab = GlassgramTabController(context: self.context, root: self)\n        self.glassgramTabController = glassgramTab\n        controllers.append(glassgramTab)\n        controllers.append(accountSettingsController)")
+              replace_root("        controllers.append(self.accountSettingsController!)", "        if let glassgramTabController = self.glassgramTabController {\n            controllers.append(glassgramTabController)\n        }\n        controllers.append(self.accountSettingsController!)")
+              root_path.write_text(root_source + "\n" + tab_source.read_text(encoding="utf-8"), encoding="utf-8")
           p = 'submodules/TelegramUI/Sources/ChatControllerNode.swift'
           source = open(p, encoding='utf-8').read()
           nft_anchor = '    func glassgramInsertLocalGift(slug: String, comment: String?) {\n'
@@ -1977,7 +2001,7 @@ jobs:
           assert '"-warnings-as-errors",' in build_source, 'не найдена настройка warnings-as-errors'
           open(build, 'w', encoding='utf-8').write(build_source.replace('"-warnings-as-errors",', ''))
           assert 'GlassgramScenarioPlaybackController(scenario: scenario)' not in panel
-          assert 'onPlay(scenario)' in panel
+          assert 'dismiss(animated: true) { play(scenario) }' in panel
           assert 'transaction.addMessages([storeMessage], location: .Random)' in methods
           print('Сценарии подключены к настоящему чату; локальные сообщения не отправляются. /nft сохранён.')
           print('Управление: касание двумя пальцами — пауза/продолжить; удержание двумя пальцами — стоп/открыть редактор.')

@@ -72,8 +72,7 @@ __GIFT_LIST__
                     }
                 }
             }
-            let winterModelsEnabled = UserDefaults.standard.object(forKey: "glassgram.gift.winterModels") as? Bool ?? true
-            guard winterModelsEnabled else {
+            if case .original = GlassgramGiftAppearance.style(giftId: entry.id, accountId: self.context.account.peerId.toInt64()) {
                 if showHelp { self.glassgramShowLocalGiftHelp("Открой каталог подарков, чтобы загрузить обычную модель.") }
                 return
             }

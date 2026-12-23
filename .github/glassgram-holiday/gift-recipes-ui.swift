@@ -250,12 +250,12 @@ private final class GlassgramRecipeEditor: UITableViewController, UIDocumentPick
         let alert = UIAlertController(title: "Стикер результата", message: nil, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Из набора Telegram", style: .default) { [weak self] _ in
             guard let self else { return }
-            let picker = GlassgramRecipePackList(context: self.context) { [weak self] data in
+            let picker = GlassgramRecipePackList(context: self.context, selection: .recipe { [weak self] data in
                 guard let self else { return }
                 self.sticker = data
                 self.tableView.reloadData()
                 self.navigationController?.popToViewController(self, animated: true)
-            }
+            })
             self.navigationController?.pushViewController(picker, animated: true)
         })
         alert.addAction(UIAlertAction(title: "Из Файлов (.tgs)", style: .default) { [weak self] _ in
@@ -327,15 +327,46 @@ private func glassgramIsRecipeSticker(_ data: Data) -> Bool {
     return end > start && end - start <= 600
 }
 
+private enum GlassgramPackSelection {
+    case recipe((Data) -> Void)
+    case anySticker((GlassgramGiftAppearance.Sticker) -> Void)
+
+    func supports(_ mimeType: String) -> Bool {
+        if mimeType == "application/x-tgsticker" { return true }
+        if case .anySticker = self { return mimeType == "video/webm" || mimeType == "image/webp" }
+        return false
+    }
+
+    var emptyMessage: String {
+        switch self {
+        case .recipe: return "В наборе нет анимированных стикеров .tgs."
+        case .anySticker: return "В наборе нет поддерживаемых стикеров."
+        }
+    }
+
+    func apply(_ data: Data, mimeType: String) -> Bool {
+        switch self {
+        case let .recipe(callback):
+            guard glassgramIsRecipeSticker(data) else { return false }
+            callback(data)
+        case let .anySticker(callback):
+            guard !data.isEmpty, data.count <= 512_000 else { return false }
+            if mimeType == "image/webp", UIImage(data: data) == nil { return false }
+            callback(GlassgramGiftAppearance.Sticker(mimeType: mimeType, data: data))
+        }
+        return true
+    }
+}
+
 private final class GlassgramRecipePackList: UITableViewController {
     private let context: AccountContext
-    private let select: (Data) -> Void
+    private let selection: GlassgramPackSelection
     private var packs: [(title: String, reference: StickerPackReference)] = []
     private var packsDisposable: Disposable?
 
-    init(context: AccountContext, select: @escaping (Data) -> Void) {
+    init(context: AccountContext, selection: GlassgramPackSelection) {
         self.context = context
-        self.select = select
+        self.selection = selection
         super.init(style: .insetGrouped)
     }
 
@@ -396,24 +427,24 @@ private final class GlassgramRecipePackList: UITableViewController {
     }
 
     private func open(_ reference: StickerPackReference) {
-        self.navigationController?.pushViewController(GlassgramRecipePackGrid(context: self.context, reference: reference, select: self.select), animated: true)
+        self.navigationController?.pushViewController(GlassgramRecipePackGrid(context: self.context, reference: reference, selection: self.selection), animated: true)
     }
 }
 
 private final class GlassgramRecipePackGrid: UICollectionViewController, UICollectionViewDelegateFlowLayout {
     private let context: AccountContext
     private let reference: StickerPackReference
-    private let select: (Data) -> Void
+    private let selection: GlassgramPackSelection
     private let pack = MetaDisposable()
     private let download = MetaDisposable()
     private var files: [TelegramMediaFile] = []
     private var loadingId: UUID?
     private let notice = UILabel()
 
-    init(context: AccountContext, reference: StickerPackReference, select: @escaping (Data) -> Void) {
+    init(context: AccountContext, reference: StickerPackReference, selection: GlassgramPackSelection) {
         self.context = context
         self.reference = reference
-        self.select = select
+        self.selection = selection
         super.init(collectionViewLayout: UICollectionViewFlowLayout())
     }
 
@@ -444,8 +475,8 @@ private final class GlassgramRecipePackGrid: UICollectionViewController, UIColle
                 self.notice.text = "Не удалось открыть набор."
             case let .result(info, items, _):
                 self.title = info.title
-                self.files = items.map { $0.file._parse() }.filter { $0.mimeType == "application/x-tgsticker" }
-                self.notice.text = "В наборе нет анимированных стикеров .tgs."
+                self.files = items.map { $0.file._parse() }.filter { self.selection.supports($0.mimeType) }
+                self.notice.text = self.selection.emptyMessage
                 self.notice.isHidden = !self.files.isEmpty
                 self.collectionView.reloadData()
             }
@@ -483,10 +514,9 @@ private final class GlassgramRecipePackGrid: UICollectionViewController, UIColle
         |> deliverOnMainQueue).start(next: { [weak self] data in
             guard let self, self.loadingId == requestId else { return }
             self.finishDownload()
-            if let data, glassgramIsRecipeSticker(data) {
-                self.select(data)
-            } else {
+            guard let data, self.selection.apply(data, mimeType: file.mimeType) else {
                 self.showError("Этот стикер не удалось прочитать.")
+                return
             }
         }))
         Queue.mainQueue().after(22) { [weak self] in
@@ -545,5 +575,89 @@ private final class GlassgramRecipeStickerCell: UICollectionViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         self.sticker?.frame = self.contentView.bounds.insetBy(dx: 6, dy: 6)
+    }
+}
+
+final class GlassgramGiftAppearanceController: UITableViewController {
+    private let context: AccountContext
+    private var accountId: Int64 { self.context.account.peerId.toInt64() }
+
+    init(context: AccountContext) {
+        self.context = context
+        super.init(style: .insetGrouped)
+        self.title = "Вид подарков за звёзды"
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        return section == 0 ? GlassgramGiftAppearance.catalogue.count : 2
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        if indexPath.section == 1 {
+            cell.textLabel?.text = indexPath.row == 0 ? "Сбросить все на обычные" : "Поставить новогодние на все"
+            cell.textLabel?.textColor = .systemBlue
+            return cell
+        }
+
+        let gift = GlassgramGiftAppearance.catalogue[indexPath.row]
+        cell.textLabel?.text = "\(indexPath.row + 1). \(gift.name) · \(gift.price) ⭐"
+        switch GlassgramGiftAppearance.style(giftId: gift.id, accountId: self.accountId) {
+        case .original: cell.detailTextLabel?.text = "Обычный"
+        case .winter: cell.detailTextLabel?.text = "Новогодний"
+        case .sticker: cell.detailTextLabel?.text = "Стикер из Telegram"
+        }
+        cell.accessoryType = .disclosureIndicator
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        if indexPath.section == 1 {
+            let winter = indexPath.row == 1
+            let alert = UIAlertController(
+                title: winter ? "Поставить новогодние модели?" : "Вернуть обычные подарки?",
+                message: "Твои подмены на всех 11 позициях будут сброшены.",
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+            alert.addAction(UIAlertAction(title: "Применить", style: .default) { [weak self] _ in
+                guard let self else { return }
+                GlassgramGiftAppearance.reset(accountId: self.accountId, winter: winter)
+                self.tableView.reloadData()
+            })
+            self.present(alert, animated: true)
+            return
+        }
+
+        let gift = GlassgramGiftAppearance.catalogue[indexPath.row]
+        let alert = UIAlertController(title: gift.name, message: nil, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Выбрать стикер из Telegram", style: .default) { [weak self] _ in
+            guard let self else { return }
+            let picker = GlassgramRecipePackList(context: self.context, selection: .anySticker { [weak self] sticker in
+                guard let self, self.save(.sticker(sticker), giftId: gift.id) else { return }
+                self.navigationController?.popToViewController(self, animated: true)
+            })
+            self.navigationController?.pushViewController(picker, animated: true)
+        })
+        alert.addAction(UIAlertAction(title: "Вернуть обычный", style: .default) { [weak self] _ in
+            self?.save(.original, giftId: gift.id)
+        })
+        alert.addAction(UIAlertAction(title: "Поставить новогодний", style: .default) { [weak self] _ in
+            self?.save(.winter, giftId: gift.id)
+        })
+        alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+        self.present(alert, animated: true)
+    }
+
+    @discardableResult
+    private func save(_ style: GlassgramGiftAppearance.Style, giftId: Int64) -> Bool {
+        guard GlassgramGiftAppearance.set(style, giftId: giftId, accountId: self.accountId) else { return false }
+        self.tableView.reloadData()
+        return true
     }
 }

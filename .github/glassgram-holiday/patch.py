@@ -97,7 +97,7 @@ replace(
 )
 replace(
     "                var animationFile: TelegramMediaFile?\n",
-    "                var animationFile: TelegramMediaFile?\n                var glassgramHolidayModel: String? = nil\n                var glassgramLocalGift = false\n"
+    "                var animationFile: TelegramMediaFile?\n                var glassgramHolidayModel: String? = nil\n                var glassgramCustomSticker: GlassgramGiftAppearance.Sticker? = nil\n                var glassgramLocalGift = false\n"
 )
 replace(
     "                        case let .giftPremium(_, _, daysValue, _, _, giftText, giftEntities):\n",
@@ -114,23 +114,43 @@ replace(
                                 let isReceivedFromAnotherUser = !isSelfGift || (toPeerId == accountId && senderPeerId != nil && senderPeerId != accountId)
                                 let holidayModel = ChatMessageGiftBubbleContentNode.glassgramHolidayModels[gift.id]
                                 glassgramLocalGift = item.message.id.namespace == Namespaces.Message.Local && holidayModel != nil
-                                let winterModelsEnabled = UserDefaults.standard.object(forKey: "glassgram.gift.winterModels") as? Bool ?? true
-                                if winterModelsEnabled && (glassgramLocalGift || (incoming && !isChannelGift && !item.presentationData.isPreview && !isRefunded && isReceivedFromAnotherUser)) {
-                                    glassgramHolidayModel = holidayModel
+                                if holidayModel != nil && (glassgramLocalGift || (incoming && !isChannelGift && !item.presentationData.isPreview && !isRefunded && isReceivedFromAnotherUser)) {
+                                    switch GlassgramGiftAppearance.style(giftId: gift.id, accountId: accountId.toInt64()) {
+                                    case .original: break
+                                    case .winter: glassgramHolidayModel = holidayModel
+                                    case let .sticker(sticker): glassgramCustomSticker = sticker
+                                    }
                                 }
                                 if isSelfGift {
 """
 )
 replace(
     "                            if let displayedAnimationFile {\n",
-    """                            if let glassgramHolidayModel {
+    """                            if let glassgramCustomSticker {
+                                animationSourceId = "glassgram-sticker:\\(glassgramCustomSticker.id)"
+                            } else if let glassgramHolidayModel {
                                 animationSourceId = glassgramHolidayModel
                             } else if let displayedAnimationFile {
 """
 )
 replace(
     "                                if let file = displayedAnimationFile {\n",
-    """                                if let glassgramHolidayModel {
+    """                                if let sticker = glassgramCustomSticker {
+                                    if sticker.mimeType == "image/webp" {
+                                        strongSelf.glassgramStaticGiftNode.image = UIImage(data: sticker.data)
+                                    } else {
+                                        let isVideo = sticker.mimeType == "video/webm"
+                                        let file = GlassgramLocalStarGiftStore.heartMedia(
+                                            account: item.context.account, data: sticker.data,
+                                            name: isVideo ? "gift.webm" : "gift.tgs",
+                                            ext: isVideo ? "webm" : "tgs", id: sticker.id
+                                        )
+                                        strongSelf.animationNode.setup(
+                                            source: AnimatedStickerResourceSource(account: item.context.account, resource: file.resource, isVideo: isVideo),
+                                            width: 384, height: 384, playbackMode: .once, mode: .direct(cachePathPrefix: nil)
+                                        )
+                                    }
+                                } else if let glassgramHolidayModel {
                                     strongSelf.animationNode.setup(
                                         source: AnimatedStickerNodeLocalFileSource(name: glassgramHolidayModel),
                                         width: 384,
@@ -143,7 +163,25 @@ replace(
 )
 replace(
     "    private let animationNode: AnimatedStickerNode\n",
-    "    private let animationNode: AnimatedStickerNode\n    private var glassgramLocalGift = false\n"
+    "    private let animationNode: AnimatedStickerNode\n    private let glassgramStaticGiftNode = ASImageNode()\n    private var glassgramLocalGift = false\n"
+)
+replace(
+    "        self.addSubnode(self.animationNode)",
+    """        self.addSubnode(self.animationNode)
+        self.glassgramStaticGiftNode.contentMode = .scaleAspectFit
+        self.glassgramStaticGiftNode.isUserInteractionEnabled = false
+        self.glassgramStaticGiftNode.isHidden = true
+        self.addSubnode(self.glassgramStaticGiftNode)"""
+)
+replace(
+    """                            strongSelf.animationNode.isHidden = isStoryEntity || animationSourceId == nil
+                            strongSelf.placeholderNode.isHidden = animationSourceId == nil""",
+    """                            let hasStaticGift = glassgramCustomSticker?.mimeType == "image/webp" && !isStoryEntity
+                            strongSelf.animationNode.isHidden = isStoryEntity || animationSourceId == nil || hasStaticGift
+                            strongSelf.placeholderNode.isHidden = animationSourceId == nil || hasStaticGift
+                            strongSelf.glassgramStaticGiftNode.isHidden = !hasStaticGift
+                            strongSelf.glassgramStaticGiftNode.frame = animationFrame
+                            if !hasStaticGift { strongSelf.glassgramStaticGiftNode.image = nil }"""
 )
 replace(
     "                            strongSelf.isStarGift = isStarGift\n",
@@ -799,6 +837,10 @@ source = checkout / "submodules/TelegramCore/Sources/TelegramEngine/Payments/Sta
 with source.open("a", encoding="utf-8") as file:
     file.write("\n" + (assets / "stars-profile-store.swift").read_text(encoding="utf-8-sig"))
     file.write("\n" + (assets / "gift-recipes-store.swift").read_text(encoding="utf-8"))
+    file.write("\n" + (assets / "gift-appearance-store.swift").read_text(encoding="utf-8").replace(
+        "__GIFT_LIST__",
+        "\n".join(f'        ({identifier}, "{name}", {price}),' for (identifier, _), (name, price) in zip(gift_ids, catalog))
+    ))
 shutil.copyfile(assets / "gift-recipes-ui.swift", checkout / "submodules/TelegramUI/Sources/GlassgramGiftRecipesController.swift")
 source = checkout / "submodules/TelegramCore/Sources/TelegramEngine/Stickers/TelegramEngineStickers.swift"
 text = source.read_text(encoding="utf-8")

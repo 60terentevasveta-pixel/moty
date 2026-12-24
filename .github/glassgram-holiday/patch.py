@@ -348,18 +348,34 @@ replace(
     """        private var starsItems: [AnyHashable: ComponentView<Empty>] = [:]
         private var rocketAppearance: GlassgramRocketGiftAppearance = .original
         private var rocketArtwork: TelegramMediaFile?
+        private var bouquetArtwork: TelegramMediaFile?
 """
 )
 replace(
     "                        let subject: GiftItemComponent.Subject\n",
     """                        var artworkOverride: TelegramMediaFile?
-                        if case let .generic(standardGift) = gift, standardGift.id == GlassgramRocketGiftAppearance.rocketId {
-                            let appearance = GlassgramRocketGiftAppearance.current
-                            if self.rocketAppearance != appearance {
-                                self.rocketAppearance = appearance
-                                self.rocketArtwork = appearance.animationFile(using: component.context.engine)
+                        if case let .generic(standardGift) = gift {
+                            switch standardGift.id {
+                            case GlassgramRocketGiftAppearance.rocketId:
+                                let appearance = GlassgramRocketGiftAppearance.current
+                                if self.rocketAppearance != appearance {
+                                    self.rocketAppearance = appearance
+                                    self.rocketArtwork = appearance.animationFile(using: component.context.engine)
+                                }
+                                artworkOverride = self.rocketArtwork
+                            case GlassgramGiftAppearance.bouquetId:
+                                let accountId = component.context.account.peerId.toInt64()
+                                if case let .sticker(sticker) = GlassgramGiftAppearance.style(giftId: standardGift.id, accountId: accountId) {
+                                    if self.bouquetArtwork?.fileId.id != sticker.id {
+                                        self.bouquetArtwork = sticker.catalogueFile(using: component.context.engine)
+                                    }
+                                    artworkOverride = self.bouquetArtwork
+                                } else {
+                                    self.bouquetArtwork = nil
+                                }
+                            default:
+                                break
                             }
-                            artworkOverride = self.rocketArtwork
                         }
                         let subject: GiftItemComponent.Subject
 """

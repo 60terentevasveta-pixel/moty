@@ -1,5 +1,6 @@
 
 public enum GlassgramGiftAppearance {
+    public static let bouquetId: Int64 = 5170314324215857265
     public struct Sticker: Codable {
         public let id: Int64
         public let mimeType: String
@@ -9,6 +10,23 @@ public enum GlassgramGiftAppearance {
             self.id = Int64.random(in: Int64.min ... (Int64.min / 2))
             self.mimeType = mimeType
             self.data = data
+        }
+
+        public func catalogueFile(using engine: TelegramEngine) -> TelegramMediaFile {
+            let resource = LocalFileMediaResource(fileId: self.id)
+            engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: self.data, synchronous: true)
+            return TelegramMediaFile(
+                fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: self.id),
+                partialReference: nil,
+                resource: resource,
+                previewRepresentations: [],
+                videoThumbnails: [],
+                immediateThumbnailData: nil,
+                mimeType: self.mimeType,
+                size: Int64(self.data.count),
+                attributes: [.Sticker(displayText: "💐", packReference: nil, maskData: nil)],
+                alternativeRepresentations: []
+            )
         }
     }
 

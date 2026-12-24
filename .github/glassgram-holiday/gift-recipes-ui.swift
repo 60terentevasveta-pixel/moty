@@ -137,7 +137,10 @@ private final class GlassgramRecipeGiftPicker: UITableViewController, UISearchRe
             return
         }
         let local = GlassgramLocalStarGiftStore.gifts(peerId: accountId, accountId: accountId).map { Gift($0) }
-        let archive = GlassgramLocalStarGiftStore.archivedIceCreamSundae(account: self.context.account).map { [Gift($0)] } ?? []
+        let archive = [
+            GlassgramLocalStarGiftStore.archivedAngelBear(account: self.context.account),
+            GlassgramLocalStarGiftStore.archivedIceCreamSundae(account: self.context.account)
+        ].compactMap { $0 }.map { Gift($0) }
         self.setGifts(local + archive)
         self.updateSearchResults(for: self.search)
         self.subscriptions.add((self.context.engine.payments.cachedStarGifts() |> deliverOnMainQueue).start(next: { [weak self] items in

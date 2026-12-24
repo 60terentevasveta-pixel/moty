@@ -66,9 +66,8 @@ final class GlassgramStarsCatalogController: UITableViewController {
         empty.numberOfLines = 0
         self.loadBears()
         let archivedSundae = GlassgramLocalStarGiftStore.archivedIceCreamSundae(account: self.context.account)
-        if let archivedSundae {
-            self.gifts = [archivedSundae]
-        }
+        let angelBear = GlassgramLocalStarGiftStore.archivedAngelBear(account: self.context.account)
+        self.gifts = [angelBear, archivedSundae].compactMap { $0 }
         self.tableView.backgroundView = self.bears.isEmpty && self.gifts.isEmpty ? empty : nil
         self.subscriptions.add((self.context.engine.payments.cachedStarGifts()
         |> deliverOnMainQueue).start(next: { [weak self] gifts in
@@ -79,6 +78,9 @@ final class GlassgramStarsCatalogController: UITableViewController {
             }
             if let archivedSundae, !self.gifts.contains(where: GlassgramLocalStarGiftStore.isIceCreamSundae) {
                 self.gifts.insert(archivedSundae, at: 0)
+            }
+            if let angelBear, !self.gifts.contains(where: { $0.id == angelBear.id }) {
+                self.gifts.insert(angelBear, at: 0)
             }
             empty.text = "В каталоге пока нет подарков"
             self.tableView.backgroundView = self.gifts.isEmpty && self.bears.isEmpty ? empty : nil

@@ -224,6 +224,20 @@ extension GlassgramLocalStarGiftStore {
         )
     }
 
+    public static let angelBearId: Int64 = -915390
+
+    public static func archivedAngelBear(account: Account) -> StarGift.Gift? {
+        guard let url = Bundle.main.url(forResource: "GlassgramAngelBear", withExtension: "tgs"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        let file = self.heartMedia(account: account, data: data, name: url.lastPathComponent, ext: "tgs", id: self.angelBearId)
+        return StarGift.Gift(
+            id: self.angelBearId, title: "Мишка-ангел", file: file, price: 50, convertStars: 43,
+            availability: nil, soldOut: nil, flags: [], upgradeStars: nil, releasedBy: nil,
+            perUserLimit: nil, lockedUntilDate: nil, auctionSlug: nil, auctionGiftsPerRound: nil,
+            auctionStartDate: nil, upgradeVariantsCount: nil, background: nil
+        )
+    }
+
     public static let iceCreamSundaeId: Int64 = 5897607679345427347
 
     public static func isIceCreamSundae(_ gift: StarGift.Gift) -> Bool {

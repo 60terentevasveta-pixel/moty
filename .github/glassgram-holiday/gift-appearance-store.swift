@@ -13,6 +13,12 @@ public enum GlassgramGiftAppearance {
         }
 
         public func catalogueFile(using engine: TelegramEngine) -> TelegramMediaFile {
+            let fileName: String
+            switch self.mimeType {
+            case "application/x-tgsticker": fileName = "Bouquet.tgs"
+            case "video/webm": fileName = "Bouquet.webm"
+            default: fileName = "Bouquet.webp"
+            }
             let resource = LocalFileMediaResource(fileId: self.id)
             engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: self.data, synchronous: true)
             return TelegramMediaFile(
@@ -24,7 +30,7 @@ public enum GlassgramGiftAppearance {
                 immediateThumbnailData: nil,
                 mimeType: self.mimeType,
                 size: Int64(self.data.count),
-                attributes: [.Sticker(displayText: "💐", packReference: nil, maskData: nil)],
+                attributes: [.FileName(fileName: fileName), .Sticker(displayText: "💐", packReference: nil, maskData: nil)],
                 alternativeRepresentations: []
             )
         }

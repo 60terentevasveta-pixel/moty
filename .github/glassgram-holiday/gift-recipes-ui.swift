@@ -638,29 +638,41 @@ final class GlassgramGiftAppearanceController: UITableViewController {
         }
 
         let gift = GlassgramGiftAppearance.catalogue[indexPath.row]
-        let alert = UIAlertController(title: gift.name, message: nil, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Выбрать стикер из Telegram", style: .default) { [weak self] _ in
-            guard let self else { return }
-            let picker = GlassgramRecipePackList(context: self.context, selection: .anySticker { [weak self] sticker in
-                guard let self, self.save(.sticker(sticker), giftId: gift.id) else { return }
-                self.navigationController?.popToViewController(self, animated: true)
-            })
-            self.navigationController?.pushViewController(picker, animated: true)
-        })
-        alert.addAction(UIAlertAction(title: "Вернуть обычный", style: .default) { [weak self] _ in
-            self?.save(.original, giftId: gift.id)
-        })
-        alert.addAction(UIAlertAction(title: "Поставить новогодний", style: .default) { [weak self] _ in
-            self?.save(.winter, giftId: gift.id)
-        })
-        alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
-        self.present(alert, animated: true)
+        Self.presentOptions(from: self, context: self.context, giftId: gift.id, title: gift.name, showWinter: true) { [weak self] in
+            self?.tableView.reloadData()
+        }
     }
 
-    @discardableResult
-    private func save(_ style: GlassgramGiftAppearance.Style, giftId: Int64) -> Bool {
-        guard GlassgramGiftAppearance.set(style, giftId: giftId, accountId: self.accountId) else { return false }
-        self.tableView.reloadData()
-        return true
+    static func presentBouquetPicker(from presenter: UIViewController, context: AccountContext) {
+        self.presentOptions(from: presenter, context: context, giftId: GlassgramGiftAppearance.bouquetId, title: "Вместо букета", showWinter: false)
+    }
+
+    private static func presentOptions(
+        from presenter: UIViewController, context: AccountContext, giftId: Int64, title: String, showWinter: Bool,
+        didChange: @escaping () -> Void = {}
+    ) {
+        let accountId = context.account.peerId.toInt64()
+        let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Выбрать стикер из Telegram", style: .default) { [weak presenter] _ in
+            guard let presenter, let navigation = presenter.navigationController else { return }
+            let picker = GlassgramRecipePackList(context: context, selection: .anySticker { [weak presenter] sticker in
+                guard let presenter, GlassgramGiftAppearance.set(.sticker(sticker), giftId: giftId, accountId: accountId) else { return }
+                didChange()
+                presenter.navigationController?.popToViewController(presenter, animated: true)
+            })
+            navigation.pushViewController(picker, animated: true)
+        })
+        alert.addAction(UIAlertAction(title: "Вернуть обычный", style: .default) { _ in
+            GlassgramGiftAppearance.set(.original, giftId: giftId, accountId: accountId)
+            didChange()
+        })
+        if showWinter {
+            alert.addAction(UIAlertAction(title: "Поставить новогодний", style: .default) { _ in
+                GlassgramGiftAppearance.set(.winter, giftId: giftId, accountId: accountId)
+                didChange()
+            })
+        }
+        alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+        presenter.present(alert, animated: true)
     }
 }

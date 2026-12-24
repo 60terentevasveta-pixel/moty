@@ -1036,13 +1036,15 @@ jobs:
               var openVideoCirclePicker: ((UIViewController) -> Void)?
               var openGiftRecipes: (() -> Void)?
               var openGiftAppearance: (() -> Void)?
+              var openBouquetGiftPicker: (() -> Void)?
               var streakRecordingKey: String? { self.streakDaysKey.map { String($0.dropLast(".days".count)) + ".recording" } }
               private let figureResultKey = "glassgram.craft.figureResult"
               private var hasCraftSettings: Bool { return __GLASSGRAM_CRAFT_ENABLED__ }
               private var receiptSnowRow: Int { self.streakDaysKey == nil ? 7 : 10 }
               private var demoStarsRow: Int { self.hasCraftSettings ? self.receiptSnowRow + 2 : 2 }
               private var rocketGiftRow: Int { self.demoStarsRow + (self.openDemoStars == nil ? 0 : 1) }
-              private var videoCircleRow: Int { self.rocketGiftRow + (self.openRocketGiftPicker == nil ? 0 : 1) }
+              private var bouquetGiftRow: Int { self.rocketGiftRow + (self.openRocketGiftPicker == nil ? 0 : 1) }
+              private var videoCircleRow: Int { self.bouquetGiftRow + (self.openBouquetGiftPicker == nil ? 0 : 1) }
               private var treeSettingsRow: Int { self.videoCircleRow + (self.openVideoCirclePicker == nil ? 0 : 1) }
               private var hasProfileTree: Bool { return __GLASSGRAM_PROFILE_TREE_ENABLED__ }
               private var recipesRow: Int { self.treeSettingsRow + (self.hasProfileTree ? 2 : 0) }
@@ -1080,6 +1082,7 @@ jobs:
                   var gifts = self.hasCraftSettings ? [2, self.receiptSnowRow, self.receiptSnowRow + 1] : []
                   if self.openGiftRecipes != nil { gifts.insert(self.recipesRow, at: 0) }
                   if self.openRocketGiftPicker != nil { gifts.append(self.rocketGiftRow) }
+                  if self.openBouquetGiftPicker != nil { gifts.append(self.bouquetGiftRow) }
                   if !gifts.isEmpty { sections.append(SettingsSection(title: "Подарки", rows: gifts)) }
                   if self.hasProfileTree {
                       sections.append(SettingsSection(title: "Профиль", rows: [self.treeSettingsRow, self.treeSettingsRow + 1]))
@@ -1132,6 +1135,7 @@ jobs:
                   case self.treeSettingsRow + 1 where self.hasProfileTree: item = ("eye.slash.fill", .systemGray)
                   case self.videoCircleRow where self.openVideoCirclePicker != nil: item = ("video.fill", .systemPurple)
                   case self.rocketGiftRow where self.openRocketGiftPicker != nil: item = ("gift.fill", .systemPink)
+                  case self.bouquetGiftRow where self.openBouquetGiftPicker != nil: item = ("camera.macro", .systemPurple)
                   case self.demoStarsRow where self.openDemoStars != nil: item = ("star.fill", .systemOrange)
                   case 2: item = ("hammer.fill", .systemIndigo)
                   case self.receiptSnowRow where self.hasCraftSettings: item = ("snowflake", .systemTeal)
@@ -1194,6 +1198,12 @@ jobs:
                   }
                   if self.openVideoCirclePicker != nil && row == self.videoCircleRow {
                       cell.textLabel?.text = "Форма видеокружка"
+                      cell.accessoryType = .disclosureIndicator
+                      cell.selectionStyle = .default
+                      return
+                  }
+                  if self.openBouquetGiftPicker != nil && row == self.bouquetGiftRow {
+                      cell.textLabel?.text = "Вместо букета"
                       cell.accessoryType = .disclosureIndicator
                       cell.selectionStyle = .default
                       return
@@ -1306,6 +1316,11 @@ jobs:
                   if row == self.videoCircleRow, let openVideoCirclePicker = self.openVideoCirclePicker {
                       tableView.deselectRow(at: indexPath, animated: true)
                       openVideoCirclePicker(self)
+                      return
+                  }
+                  if row == self.bouquetGiftRow, let openBouquetGiftPicker = self.openBouquetGiftPicker {
+                      tableView.deselectRow(at: indexPath, animated: true)
+                      openBouquetGiftPicker()
                       return
                   }
                   if row == self.rocketGiftRow, let openRocketGiftPicker = self.openRocketGiftPicker {
@@ -1492,7 +1507,7 @@ jobs:
           else:
               open_method = open_method.replace("        __GLASSGRAM_VIDEO_CIRCLE_ACTION__\n", "")
           if Path("submodules/TelegramUI/Sources/GlassgramGiftRecipesController.swift").is_file():
-              open_method = open_method.replace("__GLASSGRAM_GIFT_RECIPES_ACTION__", "screen.openGiftRecipes = { [weak screen, context = self.context] in screen?.navigationController?.pushViewController(GlassgramGiftRecipesController(context: context), animated: true) }\n        screen.openGiftAppearance = { [weak screen, context = self.context] in screen?.navigationController?.pushViewController(GlassgramGiftAppearanceController(context: context), animated: true) }")
+              open_method = open_method.replace("__GLASSGRAM_GIFT_RECIPES_ACTION__", "screen.openGiftRecipes = { [weak screen, context = self.context] in screen?.navigationController?.pushViewController(GlassgramGiftRecipesController(context: context), animated: true) }\n        screen.openGiftAppearance = { [weak screen, context = self.context] in screen?.navigationController?.pushViewController(GlassgramGiftAppearanceController(context: context), animated: true) }\n        screen.openBouquetGiftPicker = { [weak screen, context = self.context] in if let screen { GlassgramGiftAppearanceController.presentBouquetPicker(from: screen, context: context) } }")
           else:
               open_method = open_method.replace("        __GLASSGRAM_GIFT_RECIPES_ACTION__\n", "")
           assert panel.count(close_method) == 1, 'Не найдена точка вставки настроек'

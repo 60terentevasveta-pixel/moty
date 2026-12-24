@@ -11,7 +11,7 @@ private final class GlassgramTabController: ViewController, UITableViewDataSourc
         self.tabBarItem = UITabBarItem(title: "Glassgram", image: UIImage(systemName: "square.stack.3d.up"), selectedImage: UIImage(systemName: "square.stack.3d.up.fill"))
     }
 
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func loadDisplayNode() {
         self.displayNode = ASDisplayNode()

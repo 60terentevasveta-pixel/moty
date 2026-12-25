@@ -1176,7 +1176,7 @@ replace(
                       let drawing = DrawingContext(size: CGSize(width: 192, height: 192), scale: 1.0, opaque: false, clear: true) else { return nil }
                 instance.renderFrame(with: instance.frameCount / 2, into: drawing.bytes.assumingMemoryBound(to: UInt8.self), width: Int32(drawing.scaledSize.width), height: Int32(drawing.scaledSize.height), bytesPerRow: Int32(drawing.bytesPerRow))
                 if let image = drawing.generateImage() {
-                    GiftCompositionComponent.glassgramSetHeartPreview(image, id: id)
+                    GiftCompositionComponent.glassgramSetHeartPreview(image, animationData: data, id: id)
                 }
                 let media = GlassgramLocalStarGiftStore.heartMedia(account: self.context.account, data: TGGZipData(data, 6), name: previewFileName, ext: "tgs", id: id)
                 return .model(name: color.0, file: media, rarity: .permille(250), crafted: false)
@@ -1284,17 +1284,68 @@ for attribute in ("Pattern", "Backdrop"):
 replace(
     "public final class GiftCompositionComponent: Component {",
     """public final class GiftCompositionComponent: Component {
-    private static let glassgramHeartPreviews = NSCache<NSNumber, UIImage>()
+    private final class GlassgramPreviewAsset {
+        let image: UIImage
+        let url: URL
 
-    public static func glassgramSetHeartPreview(_ image: UIImage, id: Int64) {
-        self.glassgramHeartPreviews.setObject(image, forKey: NSNumber(value: id))
+        init?(image: UIImage, animationData: Data) {
+            self.image = image
+            self.url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("json")
+            do {
+                try animationData.write(to: self.url, options: .atomic)
+            } catch {
+                return nil
+            }
+        }
+
+        deinit {
+            try? FileManager.default.removeItem(at: self.url)
+        }
+    }
+
+    private static let glassgramHeartPreviews = NSCache<NSNumber, GlassgramPreviewAsset>()
+
+    public static func glassgramSetHeartPreview(_ image: UIImage, animationData: Data, id: Int64) {
+        guard let asset = GlassgramPreviewAsset(image: image, animationData: animationData) else { return }
+        self.glassgramHeartPreviews.setObject(asset, forKey: NSNumber(value: id))
     }
 
     public static func glassgramHeartPreview(id: Int64) -> UIImage? {
-        return self.glassgramHeartPreviews.object(forKey: NSNumber(value: id))
+        return self.glassgramHeartPreviews.object(forKey: NSNumber(value: id))?.image
+    }
+
+    private static func glassgramPreviewSource(
+        file: TelegramMediaFile, account: Account, node: AnimatedStickerNode, size: CGSize
+    ) -> AnimatedStickerNodeSource {
+        guard let asset = self.glassgramHeartPreviews.object(forKey: NSNumber(value: file.fileId.id)) else {
+            return AnimatedStickerResourceSource(account: account, resource: file.resource, isVideo: file.isVideoSticker)
+        }
+        let fallback = UIImageView(image: asset.image)
+        fallback.frame = CGRect(origin: .zero, size: size)
+        fallback.contentMode = .scaleAspectFit
+        fallback.isUserInteractionEnabled = false
+        node.view.addSubview(fallback)
+        node.started = { [weak fallback] in
+            withExtendedLifetime(asset) {
+                fallback?.removeFromSuperview()
+            }
+        }
+        node.autoplay = true
+        return AnimatedStickerNodeLocalFileSource(name: asset.url.path)
     }
 
 """
+)
+old_preview_source = "source: AnimatedStickerResourceSource(account: self.component!.context.account, resource: file.resource, isVideo: file.isVideoSticker),"
+assert text.count(old_preview_source) == 2, source
+text = text.replace(old_preview_source, "source: GiftCompositionComponent.glassgramPreviewSource(file: file, account: self.component!.context.account, node: node, size: iconSize),")
+replace(
+    "node: node, size: iconSize),\n                width: Int(geom.iconSize.width",
+    "node: node, size: geom.iconSize),\n                width: Int(geom.iconSize.width"
+)
+replace(
+    "node.setup(source: AnimatedStickerResourceSource(account: component.context.account, resource: file.resource, isVideo: file.isVideoSticker),",
+    "node.setup(source: GiftCompositionComponent.glassgramPreviewSource(file: file, account: component.context.account, node: node, size: iconSize),"
 )
 replace(
     "            wrapper.addSubview(host)",

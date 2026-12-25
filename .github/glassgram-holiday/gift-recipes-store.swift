@@ -8,7 +8,7 @@ public struct GlassgramGiftRecipe: Codable {
         case heart = "Heart"
         case santaHat = "Santa Hat"
 
-        var resource: String {
+        public var resource: String {
             switch self {
             case .spark: return "GlassgramHeartSpark"
             case .heart: return "GlassgramHeart4"
@@ -16,7 +16,7 @@ public struct GlassgramGiftRecipe: Codable {
             }
         }
 
-        var mediaId: Int64 {
+        public var mediaId: Int64 {
             switch self {
             case .spark: return -915004
             case .heart: return -915002
@@ -28,11 +28,15 @@ public struct GlassgramGiftRecipe: Codable {
     public let kind: Kind
     public let giftId: Int64
     public let giftName: String
+    public var customGiftTitle: String?
+    public var displayGiftTitle: String { self.customGiftTitle ?? self.giftName }
     public let count: Int
     public let modelName: String
     public let backdropName: String
     public let backdropColor: Int32
     public let pattern: Pattern
+    public var telegramBackdrop: StarGift.UniqueGift.Attribute?
+    public var telegramPattern: StarGift.UniqueGift.Attribute?
     public let sticker: Data
     public let mediaId: Int64
 
@@ -81,16 +85,25 @@ public struct GlassgramGiftRecipe: Codable {
     }
 
     public func attributes(account: Account) -> [StarGift.UniqueGift.Attribute]? {
-        guard let url = Bundle.main.url(forResource: self.pattern.resource, withExtension: "tgs"),
-              let data = try? Data(contentsOf: url) else { return nil }
+        let symbol: StarGift.UniqueGift.Attribute
+        if let telegramPattern = self.telegramPattern, case .pattern = telegramPattern {
+            symbol = telegramPattern
+        } else {
+            guard let url = Bundle.main.url(forResource: self.pattern.resource, withExtension: "tgs"),
+                  let data = try? Data(contentsOf: url) else { return nil }
+            let file = GlassgramLocalStarGiftStore.heartMedia(account: account, data: data, name: url.lastPathComponent, ext: "tgs", id: self.pattern.mediaId)
+            symbol = .pattern(name: self.pattern.rawValue, file: file, rarity: .permille(5))
+        }
         let model = GlassgramLocalStarGiftStore.heartMedia(account: account, data: self.sticker, name: "CustomGift.tgs", ext: "tgs", id: self.mediaId)
-        let pattern = GlassgramLocalStarGiftStore.heartMedia(account: account, data: data, name: url.lastPathComponent, ext: "tgs", id: self.pattern.mediaId)
         let color = self.backdropColor
         let outer = ((color >> 1) & 0x7f7f7f)
+        let backdrop = self.telegramBackdrop ?? .backdrop(
+            name: self.backdropName, id: Int32(truncatingIfNeeded: self.mediaId),
+            innerColor: color, outerColor: outer, patternColor: 0x999999, textColor: 0xffffff, rarity: .permille(10)
+        )
         return [
             .model(name: self.modelName, file: model, rarity: self.isCraft ? .legendary : .permille(2), crafted: self.isCraft),
-            .backdrop(name: self.backdropName, id: Int32(truncatingIfNeeded: self.mediaId), innerColor: color, outerColor: outer, patternColor: 0x999999, textColor: 0xffffff, rarity: .permille(10)),
-            .pattern(name: self.pattern.rawValue, file: pattern, rarity: .permille(5))
+            backdrop, symbol
         ]
     }
 }

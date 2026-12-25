@@ -8,10 +8,19 @@ private final class GlassgramTabController: ViewController, UITableViewDataSourc
         self.context = context
         self.root = root
         super.init(navigationBarPresentationData: nil)
-        self.tabBarItem = UITabBarItem(title: "Glassgram", image: UIImage(systemName: "square.stack.3d.up"), selectedImage: UIImage(systemName: "square.stack.3d.up.fill"))
+        let icon = Self.blackIcon("square.stack.3d.up")
+        let selectedIcon = Self.blackIcon("square.stack.3d.up.fill")
+        self.tabBarItem = UITabBarItem(title: "Glassgram", image: icon, selectedImage: selectedIcon)
     }
 
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private static func blackIcon(_ name: String) -> UIImage? {
+        guard let symbol = UIImage(systemName: name)?.withTintColor(.black, renderingMode: .alwaysOriginal) else { return nil }
+        return UIGraphicsImageRenderer(size: symbol.size).image { _ in
+            symbol.draw(at: .zero)
+        }.withRenderingMode(.alwaysOriginal)
+    }
 
     override func loadDisplayNode() {
         self.displayNode = ASDisplayNode()
@@ -69,7 +78,7 @@ private final class GlassgramTabController: ViewController, UITableViewDataSourc
         if indexPath.row == 0 {
             let settings = studio.makeHeaderSettings()
             navigation = UINavigationController(rootViewController: settings)
-            settings.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(self.closeSettings))
+            settings.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: settings, action: #selector(GlassgramHeaderSettingsController.closeFromTab))
         } else {
             navigation = UINavigationController(rootViewController: studio)
         }
@@ -78,10 +87,6 @@ private final class GlassgramTabController: ViewController, UITableViewDataSourc
         navigation.navigationBar.tintColor = theme.list.itemAccentColor
         navigation.modalPresentationStyle = .pageSheet
         self.present(navigation, animated: true)
-    }
-
-    @objc private func closeSettings() {
-        self.presentedViewController?.dismiss(animated: true)
     }
 
     private func chooseChat(for scenario: GlassgramScenario) {

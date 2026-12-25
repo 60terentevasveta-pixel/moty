@@ -607,7 +607,8 @@ replace(
             let number: Int32?
             if case let .unique(item) = gift { number = item.number } else { number = nil }
             return ProfileGiftsContext.State.StarGift(
-                gift: gift, reference: nil, fromPeer: nil, date: 0,
+                gift: gift, reference: nil, fromPeer: nil,
+                date: Int32(clamping: Int64((GlassgramLocalStarGiftStore.visualGiftDate(accountId: self.context.account.peerId) ?? Date()).timeIntervalSince1970)),
                 text: nil, entities: nil, nameHidden: false, savedToProfile: true,
                 pinnedToTop: false, convertStars: nil, canUpgrade: glassgramCanUpgrade(gift), canExportDate: nil,
                 upgradeStars: nil, transferStars: nil, canTransferDate: nil, canResaleDate: nil,
@@ -689,6 +690,7 @@ replace(
             parent.push(detail)
         case let .generic(gift):
             let detail = GiftViewScreen(context: self.context, subject: .profileGift(peerId, product))
+            detail.glassgramShowsProfileOwner = true
             if gift.upgradeStars != nil || GlassgramLocalStarGiftStore.hasCustomUpgrade(gift, accountId: accountId) {
                 detail.glassgramLocalUpgrade = { attributes in
                     return GlassgramLocalStarGiftStore.upgrade(gift, peerId: peerId, accountId: accountId, attributes: attributes)
@@ -747,8 +749,16 @@ replace(
     'string: component.craftContext.isLocal ? "Изготовление подарка" : environment.strings.Gift_Craft_Craft(giftTitle).string,'
 )
 replace(
+    "                let craftingSubtitleSize = self.craftingSubtitle.update(",
+    """                let kind: GlassgramGiftRecipe.Kind = selectedMainGift.slug.hasPrefix(GlassgramGiftRecipe.craftIngredientPrefix) ? .craft : .collectibleCraft
+                let craftDisplayTitle = component.craftContext.isLocal
+                    ? GlassgramGiftRecipe.recipe(kind, giftId: selectedMainGift.giftId, accountId: component.context.account.peerId)?.displayGiftTitle ?? selectedMainGift.title
+                    : selectedMainGift.title
+                let craftingSubtitleSize = self.craftingSubtitle.update("""
+)
+replace(
     "string: giftTitle, font: Font.semibold(13.0), textColor: .white.withAlphaComponent(0.5)",
-    'string: component.selectedGiftIds.isEmpty ? selectedMainGift.title : "\\(selectedMainGift.title) (\\(component.selectedGiftIds.count))", font: Font.semibold(13.0), textColor: .white.withAlphaComponent(0.5)'
+    'string: component.selectedGiftIds.isEmpty ? craftDisplayTitle : "\\(craftDisplayTitle) (\\(component.selectedGiftIds.count))", font: Font.semibold(13.0), textColor: .white.withAlphaComponent(0.5)'
 )
 replace(
     'let rawDescriptionString = environment.strings.Gift_Craft_Description(giftTitle).string',
@@ -888,6 +898,10 @@ source.write_text(text, encoding="utf-8", newline="\n")
 
 source = checkout / "submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift"
 text = source.read_text(encoding="utf-8")
+replace(
+    "} else if let peerId = subject.arguments?.fromPeerId, var peer = state.peerMap[peerId] {",
+    "} else if let peerId = subject.arguments?.fromPeerId ?? ((controller() as? GiftViewScreen)?.glassgramShowsProfileOwner == true ? subject.arguments?.peerId : nil), var peer = state.peerMap[peerId] {"
+)
 replace(
     "            var rightControlItems: [GlassControlGroupComponent.Item] = []\n",
     """            var rightControlItems: [GlassControlGroupComponent.Item] = []
@@ -1280,32 +1294,25 @@ replace(
         return self.glassgramHeartPreviews.object(forKey: NSNumber(value: id))
     }
 
-    private static func glassgramAddHeartPreview(_ file: TelegramMediaFile, to view: UIView, size: CGSize) {
-        guard let image = self.glassgramHeartPreview(id: file.fileId.id) else { return }
-        let preview = UIImageView(image: image)
-        preview.frame = CGRect(origin: .zero, size: size)
-        preview.contentMode = .scaleAspectFit
-        preview.isUserInteractionEnabled = false
-        view.addSubview(preview)
-    }"""
+"""
 )
 replace(
     "            wrapper.addSubview(host)",
-    "            wrapper.addSubview(host)\n            GiftCompositionComponent.glassgramAddHeartPreview(file, to: host, size: geom.iconSize)"
+    "            wrapper.addSubview(host)\n            node.playbackMode = .loop\n            node.visibility = true\n            node.playLoop()"
 )
 replace(
-    "                self.decelItemHosts.append(hostView)",
-    "                GiftCompositionComponent.glassgramAddHeartPreview(file, to: host, size: iconSize)\n                self.decelItemHosts.append(hostView)"
+    "                playbackMode: loop ? .loop : .once,",
+    "                playbackMode: (loop || GiftCompositionComponent.glassgramHeartPreview(id: file.fileId.id) != nil) ? .loop : .once,"
 )
 replace(
-    "                node.updateLayout(size: iconSize)\n                if animateTransition {",
-    "                node.updateLayout(size: iconSize)\n                GiftCompositionComponent.glassgramAddHeartPreview(file, to: node.view, size: iconSize)\n                if animateTransition {"
+    "if loop { node.playLoop() } else { node.playOnce() }",
+    "if loop || GiftCompositionComponent.glassgramHeartPreview(id: file.fileId.id) != nil { node.playLoop() } else { node.playOnce() }"
 )
 replace(
     """                if i < 4 {
                     node.playOnce();
                 }""",
-    """                if i == 0 && (file.fileId.id == -915005 || [-915045, -915055].contains(file.fileId.id)) {
+    """                if GiftCompositionComponent.glassgramHeartPreview(id: file.fileId.id) != nil || (i == 0 && (file.fileId.id == -915005 || [-915045, -915055].contains(file.fileId.id))) {
                     node.playbackMode = .loop
                     node.playLoop()
                 } else if i < 4 {

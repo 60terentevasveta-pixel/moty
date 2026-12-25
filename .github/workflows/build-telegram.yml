@@ -1441,6 +1441,9 @@ jobs:
                   UserDefaults.standard.set(sender.isOn, forKey: key)
                   NotificationCenter.default.post(name: Notification.Name("GlassgramProfileTreeChanged"), object: nil)
               }
+              @objc func closeFromTab() {
+                  self.dismiss(animated: true)
+              }
               @objc private func receiptSnowToggled(_ sender: UISwitch) {
                   UserDefaults.standard.set(sender.isOn, forKey: "glassgram.gift.receiptSnow")
               }

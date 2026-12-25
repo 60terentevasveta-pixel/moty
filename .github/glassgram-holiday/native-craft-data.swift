@@ -152,7 +152,7 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         if self.startsWithRecipeIngredient || self.customRecipe != nil {
             guard let recipe = self.customRecipe, selected.count == recipe.count, slugs.count == recipe.count,
                   let attributes = recipe.attributes(account: self.context.account) else { return .fail(.unavailable) }
-            return self.finishCraft(slugs: slugs, attributes: attributes, title: recipe.giftName)
+            return self.finishCraft(slugs: slugs, attributes: attributes, title: recipe.displayGiftTitle)
         }
         if let ingredientPrefix = self.ingredientPrefix {
             let expected = Set((1...4).map { ingredientPrefix + String($0) })
@@ -240,7 +240,16 @@ final class GlassgramLocalGiftCraftDataSource: GlassgramGiftCraftDataSource {
         let resultId = self.ingredientPrefix != nil || self.customRecipe != nil ? Int64.random(in: Int64.min ... -1) : base.id
         let number: Int32
         let availability: StarGift.UniqueGift.Availability
-        if self.sundaeRecipe {
+        if self.customRecipe != nil {
+            let previous = gifts.filter { $0.giftId == base.giftId && $0.slug.hasPrefix("glassgram-craft-") }
+            let total = max(10_000, previous.map { $0.availability.total }.max() ?? 0)
+            let used = Set(gifts.filter { $0.giftId == base.giftId && !$0.slug.hasPrefix("glassgram-seasonal-") && (1...total).contains($0.number) }.map { $0.number })
+            guard used.count < Int(total) else { return .fail(.unavailable) }
+            var candidate = Int32.random(in: 1...total)
+            while used.contains(candidate) { candidate = candidate == total ? 1 : candidate + 1 }
+            number = candidate
+            availability = .init(issued: max(number, previous.map { $0.availability.issued }.max() ?? 0), total: total)
+        } else if self.sundaeRecipe {
             let lastNumber = gifts.filter { $0.slug.hasPrefix(GlassgramLocalStarGiftStore.sundaeCraftPrefix) }.map(\.number).max() ?? 0
             number = Int32(clamping: Int64(lastNumber) + 1)
             availability = .init(issued: number, total: number)

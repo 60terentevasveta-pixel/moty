@@ -137,7 +137,7 @@ extension GlassgramLocalStarGiftStore {
 
     public static func heartMedia(account: Account, data: Data, name: String, ext: String, id: Int64) -> TelegramMediaFile {
         let resource = LocalFileMediaResource(fileId: id)
-        account.postbox.mediaBox.storeResourceData(resource.id, data: data)
+        account.postbox.mediaBox.storeResourceData(resource.id, data: data, synchronous: true)
         return TelegramMediaFile(
             fileId: MediaId(namespace: Namespaces.Media.LocalFile, id: id),
             partialReference: nil, resource: resource, previewRepresentations: [],
@@ -225,6 +225,46 @@ extension GlassgramLocalStarGiftStore {
     }
 
     public static let angelBearId: Int64 = -915390
+    public static let telegramAngelBearId: Int64 = 5868290979907241513
+
+    public static func displayName(_ gift: StarGift.Gift) -> String? {
+        if gift.id == self.angelBearId || gift.id == self.telegramAngelBearId { return "Мишка-ангел" }
+        return [gift.title, GlassgramGiftAppearance.catalogue.first(where: { $0.id == gift.id })?.name, gift.auctionSlug]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+    }
+
+    public static func collectibleName(_ gift: StarGift.Gift, account: Account) -> Signal<String?, NoError> {
+        if let name = self.displayName(gift) { return .single(name) }
+        guard gift.upgradeStars != nil else { return .single(nil) }
+        return Signal { subscriber in
+            let market = ResaleGiftsContext(account: account, giftId: gift.id, forCrafting: false)
+            return (market.state
+            |> filter { state in if case .ready = state.dataState { return true }; return false }
+            |> take(1)).start(next: { state in
+                withExtendedLifetime(market) {
+                    let name = state.gifts.compactMap { item -> String? in
+                        if case let .unique(gift) = item { return gift.title }
+                        return nil
+                    }.first
+                    subscriber.putNext(name)
+                    subscriber.putCompletion()
+                }
+            })
+        }
+    }
+
+    private static func visualDateKey(_ accountId: EnginePeer.Id) -> String {
+        return "glassgram.visualGiftDate." + String(accountId.toInt64())
+    }
+
+    public static func visualGiftDate(accountId: EnginePeer.Id) -> Date? {
+        UserDefaults.standard.object(forKey: self.visualDateKey(accountId)) as? Date
+    }
+
+    public static func setVisualGiftDate(_ date: Date?, accountId: EnginePeer.Id) {
+        UserDefaults.standard.set(date, forKey: self.visualDateKey(accountId))
+    }
 
     public static func archivedAngelBear(account: Account) -> StarGift.Gift? {
         guard let url = Bundle.main.url(forResource: "GlassgramAngelBear", withExtension: "tgs"),
@@ -276,7 +316,8 @@ extension GlassgramLocalStarGiftStore {
         let isHeart = self.isCustomHeart(gift)
         let isPin = self.isTelegramPin(gift)
         let isSundae = self.isIceCreamSundae(gift)
-        let usesRecipe = GlassgramGiftRecipe.recipe(.upgrade, giftId: gift.id, accountId: accountId) != nil
+        let recipe = GlassgramGiftRecipe.recipe(.upgrade, giftId: gift.id, accountId: accountId)
+        let usesRecipe = recipe != nil
         let fixedNumber: Int32? = usesRecipe ? nil : (isSundae ? 1000 : (isHeart ? 1 : (self.isChampagne(gift) ? 2927 : nil)))
         let upperBound = isSundae ? 250_000 : (fixedNumber != nil ? 500_000 : max(1, gift.availability?.total ?? 10_000))
         if fixedNumber == nil, usedNumbers.filter({ (1...upperBound).contains($0) }).count >= Int(upperBound) {
@@ -287,7 +328,9 @@ extension GlassgramLocalStarGiftStore {
             number = number == upperBound ? 1 : number + 1
         }
         let title: String
-        if isHeart {
+        if let recipe {
+            title = recipe.displayGiftTitle
+        } else if isHeart {
             title = "Heart"
         } else if isPin {
             title = "Telegram Pin"

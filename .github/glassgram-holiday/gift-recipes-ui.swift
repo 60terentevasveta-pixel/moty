@@ -87,19 +87,67 @@ final class GlassgramGiftRecipesController: UITableViewController {
 private final class GlassgramRecipeGiftPicker: UITableViewController, UISearchResultsUpdating {
     struct Gift {
         let id: Int64
-        let title: String
+        var title: String
         let detail: String
+        let file: TelegramMediaFile?
+        let source: StarGift.Gift?
 
         init(_ gift: StarGift.Gift) {
             self.id = gift.id
-            self.title = gift.title ?? "\(gift.price) ⭐"
-            self.detail = "\(gift.price) ⭐ · ID \(gift.id)"
+            self.title = GlassgramLocalStarGiftStore.displayName(gift) ?? "Подарок за звёзды"
+            self.detail = "\(gift.price) ⭐"
+            self.file = gift.file
+            self.source = gift
         }
 
         init(_ gift: StarGift.UniqueGift) {
             self.id = gift.giftId
             self.title = gift.title
-            self.detail = "Коллекция · ID \(gift.giftId)"
+            self.detail = "Коллекция"
+            self.file = gift.attributes.compactMap { attribute -> TelegramMediaFile? in
+                if case let .model(_, file, _, _) = attribute { return file }
+                return nil
+            }.first
+            self.source = nil
+        }
+    }
+
+    private final class GiftCell: UITableViewCell {
+        private static let imageSpace = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { _ in }
+        private var sticker: InlineStickerItemLayer?
+        private var titleRequest: Disposable?
+
+        deinit { self.titleRequest?.dispose() }
+
+        func configure(_ gift: Gift, context: AccountContext) {
+            self.textLabel?.text = gift.title
+            self.detailTextLabel?.text = gift.detail
+            if let source = gift.source {
+                self.titleRequest = (GlassgramLocalStarGiftStore.collectibleName(source, account: context.account)
+                |> deliverOnMainQueue).start(next: { [weak self] title in
+                    if let title { self?.textLabel?.text = title }
+                })
+            }
+            guard let file = gift.file else { return }
+            self.imageView?.image = Self.imageSpace
+            let layer = InlineStickerItemLayer(
+                context: context, userLocation: .other, attemptSynchronousLoad: true,
+                emoji: ChatTextInputTextCustomEmojiAttribute(interactivelySelectedFromPackId: nil, fileId: file.fileId.id, file: file),
+                file: file, cache: context.animationCache, renderer: context.animationRenderer,
+                placeholderColor: .clear, pointSize: CGSize(width: 40, height: 40)
+            )
+            self.imageView?.layer.addSublayer(layer)
+            self.sticker = layer
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            self.sticker?.frame = self.imageView?.bounds ?? .zero
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            self.sticker?.isVisibleForAnimations = self.window != nil
         }
     }
 
@@ -146,7 +194,8 @@ private final class GlassgramRecipeGiftPicker: UITableViewController, UISearchRe
         self.subscriptions.add((self.context.engine.payments.cachedStarGifts() |> deliverOnMainQueue).start(next: { [weak self] items in
             guard let self, let items else { return }
             let catalog = items.compactMap { item -> Gift? in
-                if case let .generic(gift) = item { return Gift(gift) }
+                if case let .generic(gift) = item,
+                   gift.id != GlassgramLocalStarGiftStore.telegramAngelBearId || !archive.contains(where: { $0.id == GlassgramLocalStarGiftStore.angelBearId }) { return Gift(gift) }
                 return nil
             }
             self.setGifts(local + catalog + archive)
@@ -175,15 +224,14 @@ private final class GlassgramRecipeGiftPicker: UITableViewController, UISearchRe
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { self.shown.count }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let gift = self.shown[indexPath.row]
-        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
-        cell.textLabel?.text = gift.title
-        cell.detailTextLabel?.text = gift.detail
+        let cell = GiftCell(style: .subtitle, reuseIdentifier: nil)
+        cell.configure(self.shown[indexPath.row], context: self.context)
         return cell
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        let gift = self.shown[indexPath.row]
+        var gift = self.shown[indexPath.row]
+        if let title = tableView.cellForRow(at: indexPath)?.textLabel?.text { gift.title = title }
         self.search.isActive = false
         self.select(gift)
     }
@@ -196,12 +244,16 @@ private final class GlassgramRecipeEditor: UITableViewController, UIDocumentPick
     private let giftName: String
     private var count: Int
     private var model: String
+    private var customGiftTitle: String
     private var backdrop: String
-    private var color: String
+    private var color: Int32
+    private var telegramBackdrop: StarGift.UniqueGift.Attribute?
+    private var telegramPattern: StarGift.UniqueGift.Attribute?
+    private lazy var appearanceCatalogue = GlassgramRecipeAttributeCatalogue(context: self.context, preferredGiftId: self.giftId)
     private var pattern: GlassgramGiftRecipe.Pattern
     private var sticker: Data?
     private var rows: [(String, String)] {
-        [("Название модели", self.model), ("Фон", self.backdrop), ("Цвет фона", "#" + self.color), ("Узор", self.pattern.rawValue), ("Стикер результата", self.sticker == nil ? "Выбрать" : "Загружен")] + (self.kind != .upgrade ? [("Количество подарков", String(self.count))] : [])
+        [("Название модели", self.model), ("Фон", self.backdrop), ("Узор", self.telegramPattern.map { GlassgramRecipeAttributeCatalogue.name($0) } ?? self.pattern.rawValue), ("Стикер результата", self.sticker == nil ? "Выбрать" : "Загружен")] + (self.kind != .upgrade ? [("Количество подарков", String(self.count))] : []) + [("Название подарка", self.customGiftTitle)]
     }
 
     init(context: AccountContext, kind: GlassgramGiftRecipe.Kind, giftId: Int64, giftName: String, existing: GlassgramGiftRecipe?) {
@@ -211,8 +263,11 @@ private final class GlassgramRecipeEditor: UITableViewController, UIDocumentPick
         self.giftName = giftName
         self.count = existing?.count ?? (kind == .upgrade ? 1 : 4)
         self.model = existing?.modelName ?? ""
+        self.customGiftTitle = existing?.customGiftTitle ?? giftName
         self.backdrop = existing?.backdropName ?? "Black"
-        self.color = String(format: "%06X", existing?.backdropColor ?? 0x191919)
+        self.color = existing?.backdropColor ?? 0x191919
+        self.telegramBackdrop = existing?.telegramBackdrop
+        self.telegramPattern = existing?.telegramPattern
         self.pattern = existing?.pattern ?? .spark
         self.sticker = existing?.sticker
         super.init(style: .insetGrouped)
@@ -238,15 +293,39 @@ private final class GlassgramRecipeEditor: UITableViewController, UIDocumentPick
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        if indexPath.row == self.rows.count - 1 {
+            self.textField("Название подарка", value: self.customGiftTitle) { [weak self] in self?.customGiftTitle = $0 }
+            return
+        }
         switch indexPath.row {
         case 0: self.textField("Название модели", value: self.model) { [weak self] in self?.model = $0 }
-        case 1: self.textField("Название фона", value: self.backdrop) { [weak self] in self?.backdrop = $0 }
-        case 2: self.textField("Цвет фона (RRGGBB)", value: self.color) { [weak self] in self?.color = $0.trimmingCharacters(in: CharacterSet(charactersIn: "#")) }
-        case 3: self.choose("Узор", options: GlassgramGiftRecipe.Pattern.allCases.map { ($0.rawValue, $0) }) { [weak self] in self?.pattern = $0 }
-        case 4: self.chooseSticker()
-        case 5: self.choose("Количество подарков", options: (1...4).map { (String($0), $0) }) { [weak self] in self?.count = $0 }
+        case 1: self.chooseAppearance(backdrop: true)
+        case 2: self.chooseAppearance(backdrop: false)
+        case 3: self.chooseSticker()
+        case 4: self.choose("Количество подарков", options: (1...4).map { (String($0), $0) }) { [weak self] in self?.count = $0 }
         default: break
         }
+    }
+
+    private func chooseAppearance(backdrop: Bool) {
+        let picker = GlassgramRecipeAttributePicker(
+            context: self.context, catalogue: self.appearanceCatalogue, backdrop: backdrop,
+            selected: backdrop ? self.telegramBackdrop : self.telegramPattern
+        ) { [weak self] attribute in
+            guard let self else { return }
+            switch attribute {
+            case let .backdrop(name, _, color, _, _, _, _):
+                self.backdrop = name
+                self.color = color
+                self.telegramBackdrop = attribute
+            case .pattern:
+                self.telegramPattern = attribute
+            default:
+                return
+            }
+            self.tableView.reloadData()
+        }
+        self.navigationController?.pushViewController(picker, animated: true)
     }
 
     private func chooseSticker() {
@@ -305,9 +384,13 @@ private final class GlassgramRecipeEditor: UITableViewController, UIDocumentPick
     }
 
     @objc private func save() {
-        guard !self.model.isEmpty, !self.backdrop.isEmpty, self.color.count == 6, let color = Int32(self.color, radix: 16), (0...0xffffff).contains(color),
-              let sticker = self.sticker else { self.notice("Введи название, цвет в формате RRGGBB и выбери стикер."); return }
-        let recipe = GlassgramGiftRecipe(kind: self.kind, giftId: self.giftId, giftName: self.giftName, count: self.count, modelName: self.model, backdropName: self.backdrop, backdropColor: color, pattern: self.pattern, sticker: sticker)
+        guard !self.model.isEmpty, !self.backdrop.isEmpty,
+              let sticker = self.sticker else { self.notice("Введи название модели и выбери стикер."); return }
+        var recipe = GlassgramGiftRecipe(kind: self.kind, giftId: self.giftId, giftName: self.giftName, count: self.count, modelName: self.model, backdropName: self.backdrop, backdropColor: self.color, pattern: self.pattern, sticker: sticker)
+        let title = self.customGiftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        recipe.customGiftTitle = title.isEmpty ? nil : title
+        recipe.telegramBackdrop = self.telegramBackdrop
+        recipe.telegramPattern = self.telegramPattern
         guard GlassgramGiftRecipe.set(recipe, kind: self.kind, giftId: self.giftId, accountId: self.context.account.peerId) else { self.notice("Не удалось сохранить рецепт."); return }
         if let navigation = self.navigationController, let list = navigation.viewControllers.first(where: { $0 is GlassgramGiftRecipesController }) {
             navigation.popToViewController(list, animated: true)
@@ -593,15 +676,24 @@ final class GlassgramGiftAppearanceController: UITableViewController {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
+    override func numberOfSections(in tableView: UITableView) -> Int { 3 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        return section == 0 ? GlassgramGiftAppearance.catalogue.count : 2
+        if section == 0 { return 1 }
+        return section == 1 ? GlassgramGiftAppearance.catalogue.count : 2
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
-        if indexPath.section == 1 {
+        if indexPath.section == 0 {
+            cell.textLabel?.text = "Дата и время визуальных подарков"
+            cell.detailTextLabel?.text = GlassgramLocalStarGiftStore.visualGiftDate(accountId: self.context.account.peerId).map {
+                DateFormatter.localizedString(from: $0, dateStyle: .medium, timeStyle: .short)
+            } ?? "Текущие"
+            cell.accessoryType = .disclosureIndicator
+            return cell
+        }
+        if indexPath.section == 2 {
             cell.textLabel?.text = indexPath.row == 0 ? "Сбросить все на обычные" : "Поставить новогодние на все"
             cell.textLabel?.textColor = .systemBlue
             return cell
@@ -620,7 +712,12 @@ final class GlassgramGiftAppearanceController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        if indexPath.section == 1 {
+        if indexPath.section == 0 {
+            let screen = GlassgramGiftDateController(accountId: self.context.account.peerId) { [weak self] in self?.tableView.reloadData() }
+            self.navigationController?.pushViewController(screen, animated: true)
+            return
+        }
+        if indexPath.section == 2 {
             let winter = indexPath.row == 1
             let alert = UIAlertController(
                 title: winter ? "Поставить новогодние модели?" : "Вернуть обычные подарки?",
@@ -674,5 +771,267 @@ final class GlassgramGiftAppearanceController: UITableViewController {
         }
         alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
         presenter.present(alert, animated: true)
+    }
+}
+
+private final class GlassgramGiftDateController: UIViewController {
+    private let accountId: EnginePeer.Id
+    private let didChange: () -> Void
+    private let day = UIDatePicker()
+    private let time = UIDatePicker()
+
+    init(accountId: EnginePeer.Id, didChange: @escaping () -> Void) {
+        self.accountId = accountId
+        self.didChange = didChange
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        self.title = "Дата и время"
+        self.view.backgroundColor = .systemGroupedBackground
+        let initial = GlassgramLocalStarGiftStore.visualGiftDate(accountId: self.accountId) ?? Date()
+        self.day.datePickerMode = .date
+        self.day.preferredDatePickerStyle = .wheels
+        self.day.minimumDate = Date(timeIntervalSince1970: 0)
+        self.day.maximumDate = Date(timeIntervalSince1970: TimeInterval(Int32.max))
+        self.day.date = initial
+        self.time.datePickerMode = .time
+        self.time.preferredDatePickerStyle = .wheels
+        self.time.date = initial
+        let reset = UIButton(type: .system)
+        reset.setTitle("Использовать текущие дату и время", for: .normal)
+        reset.addTarget(self, action: #selector(self.reset), for: .touchUpInside)
+        let stack = UIStackView(arrangedSubviews: [self.day, self.time, reset])
+        stack.axis = .vertical
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        self.view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            stack.leadingAnchor.constraint(equalTo: self.view.layoutMarginsGuide.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: self.view.layoutMarginsGuide.trailingAnchor)
+        ])
+        self.navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .save, target: self, action: #selector(self.save))
+    }
+
+    @objc private func save() {
+        let calendar = Calendar.current
+        let time = calendar.dateComponents([.hour, .minute], from: self.time.date)
+        guard let hour = time.hour, let minute = time.minute,
+              let value = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: self.day.date) else { return }
+        self.finish(min(value, Date(timeIntervalSince1970: TimeInterval(Int32.max))))
+    }
+
+    @objc private func reset() { self.finish(nil) }
+
+    private func finish(_ date: Date?) {
+        GlassgramLocalStarGiftStore.setVisualGiftDate(date, accountId: self.accountId)
+        self.didChange()
+        self.navigationController?.popViewController(animated: true)
+    }
+}
+
+private final class GlassgramRecipeAttributeCatalogue {
+    typealias Attribute = StarGift.UniqueGift.Attribute
+
+    let updates = ValuePromise<[Attribute]>([])
+    private let context: AccountContext
+    private let preferredGiftId: Int64
+    private let requests = DisposableSet()
+    private var pending: ArraySlice<Int64> = []
+    private var attributes: [Attribute] = []
+    private var backdropIds = Set<Int32>()
+    private var patternIds = Set<Int64>()
+    private var started = false
+
+    init(context: AccountContext, preferredGiftId: Int64) {
+        self.context = context
+        self.preferredGiftId = preferredGiftId
+    }
+
+    deinit { self.requests.dispose() }
+
+    static func name(_ attribute: Attribute) -> String {
+        switch attribute {
+        case let .backdrop(name, _, _, _, _, _, _), let .pattern(name, _, _): return name
+        default: return ""
+        }
+    }
+
+    func load() {
+        guard !self.started else { return }
+        self.started = true
+        self.merge([.backdrop(name: "Black", id: -915001, innerColor: 0x191919, outerColor: 0, patternColor: 0x494949, textColor: 0xffffff, rarity: .permille(10))])
+        for option in GlassgramGiftRecipe.Pattern.allCases {
+            guard let url = Bundle.main.url(forResource: option.resource, withExtension: "tgs"),
+                  let bytes = try? Data(contentsOf: url) else { continue }
+            let file = GlassgramLocalStarGiftStore.heartMedia(account: self.context.account, data: bytes, name: url.lastPathComponent, ext: "tgs", id: option.mediaId)
+            self.merge([.pattern(name: option.rawValue, file: file, rarity: .permille(5))])
+        }
+
+        if self.preferredGiftId > 0 { self.fetch(self.preferredGiftId) }
+        self.requests.add(self.context.engine.payments.keepStarGiftsUpdated().start())
+        self.requests.add((self.context.engine.payments.cachedStarGifts()
+        |> filter { $0 != nil }
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { [weak self] items in
+            guard let self, let items else { return }
+            var seen: Set<Int64> = [self.preferredGiftId]
+            self.pending = items.compactMap { item -> Int64? in
+                guard case let .generic(gift) = item, gift.id > 0, seen.insert(gift.id).inserted else { return nil }
+                return gift.id
+            }[...]
+            for _ in 0..<4 { self.fetchNext() }
+        }))
+    }
+
+    private func fetchNext() {
+        guard let id = self.pending.popFirst() else { return }
+        self.fetch(id)
+    }
+
+    private func fetch(_ id: Int64) {
+        self.requests.add((self.context.engine.payments.getStarGiftUpgradeAttributes(giftId: id)
+        |> deliverOnMainQueue).start(next: { [weak self] attributes in
+            if let attributes { self?.merge(attributes) }
+        }, completed: { [weak self] in self?.fetchNext() }))
+    }
+
+    private func merge(_ attributes: [Attribute]) {
+        let start = self.attributes.count
+        for attribute in attributes {
+            switch attribute {
+            case let .backdrop(_, id, _, _, _, _, _):
+                if self.backdropIds.insert(id).inserted { self.attributes.append(attribute) }
+            case let .pattern(_, file, _):
+                if self.patternIds.insert(file.fileId.id).inserted { self.attributes.append(attribute) }
+            default:
+                break
+            }
+        }
+        if self.attributes.count != start {
+            self.updates.set(self.attributes)
+        }
+    }
+}
+
+private final class GlassgramRecipeAttributePicker: UITableViewController, UISearchResultsUpdating {
+    private typealias Attribute = StarGift.UniqueGift.Attribute
+    private let context: AccountContext
+    private let catalogue: GlassgramRecipeAttributeCatalogue
+    private let backdrop: Bool
+    private let selected: Attribute?
+    private let onSelect: (Attribute) -> Void
+    private let search = UISearchController(searchResultsController: nil)
+    private var all: [Attribute] = []
+    private var shown: [Attribute] = []
+    private var subscription: Disposable?
+
+    init(context: AccountContext, catalogue: GlassgramRecipeAttributeCatalogue, backdrop: Bool, selected: StarGift.UniqueGift.Attribute?, onSelect: @escaping (StarGift.UniqueGift.Attribute) -> Void) {
+        self.context = context
+        self.catalogue = catalogue
+        self.backdrop = backdrop
+        self.selected = selected
+        self.onSelect = onSelect
+        super.init(style: .insetGrouped)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    deinit { self.subscription?.dispose() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        self.title = self.backdrop ? "Фоны" : "Узоры"
+        self.tableView.rowHeight = 58
+        self.tableView.register(GlassgramRecipeAttributeCell.self, forCellReuseIdentifier: "attribute")
+        self.search.obscuresBackgroundDuringPresentation = false
+        self.search.searchResultsUpdater = self
+        self.search.searchBar.placeholder = "Название"
+        self.navigationItem.searchController = self.search
+        self.definesPresentationContext = true
+        self.subscription = (self.catalogue.updates.get() |> deliverOnMainQueue).start(next: { [weak self] attributes in
+            guard let self else { return }
+            self.all = attributes.filter {
+                self.backdrop ? $0.attributeType == .backdrop : $0.attributeType == .pattern
+            }
+            self.updateSearchResults(for: self.search)
+        })
+        self.catalogue.load()
+    }
+
+    func updateSearchResults(for searchController: UISearchController) {
+        let query = searchController.searchBar.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.shown = self.all.filter { query.isEmpty || GlassgramRecipeAttributeCatalogue.name($0).localizedCaseInsensitiveContains(query) }
+        self.tableView.reloadData()
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { self.shown.count }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "attribute", for: indexPath) as! GlassgramRecipeAttributeCell
+        let item = self.shown[indexPath.row]
+        cell.configure(item, context: self.context)
+        cell.accessoryType = item == self.selected ? .checkmark : .none
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        self.onSelect(self.shown[indexPath.row])
+        self.search.isActive = false
+        self.navigationController?.popViewController(animated: true)
+    }
+}
+
+private final class GlassgramRecipeAttributeCell: UITableViewCell {
+    private static let size = CGSize(width: 42, height: 42)
+    private var sticker: InlineStickerItemLayer?
+
+    func configure(_ attribute: StarGift.UniqueGift.Attribute, context: AccountContext) {
+        self.sticker?.removeFromSuperlayer()
+        self.sticker = nil
+        self.textLabel?.text = GlassgramRecipeAttributeCatalogue.name(attribute)
+        let renderer = UIGraphicsImageRenderer(size: Self.size)
+        let rect = CGRect(origin: .zero, size: Self.size)
+        if case let .backdrop(_, _, inner, outer, _, _, _) = attribute {
+            self.imageView?.image = renderer.image { canvas in
+                UIBezierPath(roundedRect: rect, cornerRadius: 9).addClip()
+                let colors = [Self.color(inner).cgColor, Self.color(outer).cgColor]
+                if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 1]) {
+                    let center = CGPoint(x: rect.midX, y: rect.midY)
+                    canvas.cgContext.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: 30, options: [.drawsAfterEndLocation])
+                }
+            }
+        } else if case let .pattern(_, file, _) = attribute {
+            self.imageView?.image = renderer.image { _ in
+                UIColor.tertiarySystemFill.setFill()
+                UIBezierPath(roundedRect: rect, cornerRadius: 9).fill()
+            }
+            let sticker = InlineStickerItemLayer(
+                context: context, userLocation: .other, attemptSynchronousLoad: true,
+                emoji: ChatTextInputTextCustomEmojiAttribute(interactivelySelectedFromPackId: nil, fileId: file.fileId.id, file: file),
+                file: file, cache: context.animationCache, renderer: context.animationRenderer,
+                placeholderColor: .clear, pointSize: Self.size
+            )
+            self.imageView?.layer.addSublayer(sticker)
+            self.sticker = sticker
+            sticker.isVisibleForAnimations = self.window != nil
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        self.sticker?.frame = self.imageView?.bounds.insetBy(dx: 4, dy: 4) ?? .zero
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        self.sticker?.isVisibleForAnimations = self.window != nil
+    }
+
+    private static func color(_ rgb: Int32) -> UIColor {
+        return UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
     }
 }

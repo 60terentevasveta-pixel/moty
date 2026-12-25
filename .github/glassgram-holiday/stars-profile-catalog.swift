@@ -73,7 +73,7 @@ final class GlassgramStarsCatalogController: UITableViewController {
         |> deliverOnMainQueue).start(next: { [weak self] gifts in
             guard let self, let gifts else { return }
             self.gifts = gifts.compactMap { item in
-                if case let .generic(gift) = item { return gift }
+                if case let .generic(gift) = item, angelBear == nil || gift.id != GlassgramLocalStarGiftStore.telegramAngelBearId { return gift }
                 return nil
             }
             if let archivedSundae, !self.gifts.contains(where: GlassgramLocalStarGiftStore.isIceCreamSundae) {
@@ -190,7 +190,7 @@ final class GlassgramStarsCatalogController: UITableViewController {
     }
     private func recipeAction(_ recipe: GlassgramGiftRecipe, gift: StarGift.Gift) -> UIAlertAction {
         return UIAlertAction(title: "Добавить для «\(recipe.modelName)» (\(recipe.count))", style: .default) { [weak self] _ in
-            self?.addCraftIngredients(gift, title: recipe.giftName, prefix: recipe.ingredientPrefix, idBase: recipe.mediaId - 16, count: recipe.count)
+            self?.addCraftIngredients(gift, title: recipe.displayGiftTitle, prefix: recipe.ingredientPrefix, idBase: recipe.mediaId - 16, count: recipe.count)
         }
     }
 
@@ -229,13 +229,25 @@ private final class GlassgramStarsCatalogCell: UITableViewCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        self.titleRequest.set(nil)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         self.thumbnail.center = CGPoint(x: 33, y: self.contentView.bounds.midY)
     }
 
+    private let titleRequest = MetaDisposable()
+    deinit { self.titleRequest.dispose() }
+
     func configure(_ gift: StarGift.Gift, context: AccountContext, added: Bool) {
-        self.textLabel?.text = GlassgramLocalStarGiftStore.isIceCreamSundae(gift) ? "Ice Cream Sundae" : gift.title ?? "\(gift.price) ⭐"
+        self.textLabel?.text = GlassgramLocalStarGiftStore.displayName(gift) ?? "Подарок за звёзды"
+        self.titleRequest.set((GlassgramLocalStarGiftStore.collectibleName(gift, account: context.account)
+        |> deliverOnMainQueue).start(next: { [weak self] name in
+            if let name { self?.textLabel?.text = name }
+        }))
         let status = gift.soldOut != nil || gift.availability?.remains == 0 ? " · Распродан" : ""
         self.detailTextLabel?.text = "\(gift.price) ⭐" + status
         self.accessoryType = added ? .checkmark : .none
